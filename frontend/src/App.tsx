@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { ApprovalQueue } from "./components/ApprovalQueue";
 import { ChatPanel } from "./components/ChatPanel";
 import { Icon, Logo } from "./components/Icon";
@@ -17,6 +17,19 @@ export function App() {
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const [tour, setTour] = useState<{ trigger: HTMLElement | null } | null>(null);
   const openTour = useCallback((e: { currentTarget: HTMLElement }) => setTour({ trigger: e.currentTarget }), []);
+
+  // First visit: start the spotlight tour by itself (once; remembered in localStorage, which may be unavailable).
+  useEffect(() => {
+    let seen = false;
+    try { seen = !!localStorage.getItem("stacklight-tour-seen"); } catch { /* storage blocked: treat as unseen */ }
+    if (seen || navigator.webdriver) return;
+    const t = setTimeout(() => setTour({ trigger: null }), 1500);
+    return () => clearTimeout(t);
+  }, []);
+  const closeTour = useCallback(() => {
+    try { localStorage.setItem("stacklight-tour-seen", "1"); } catch { /* ignore */ }
+    setTour(null);
+  }, []);
 
   const openSource = useCallback((s: OpenSource, trigger: HTMLElement) => setSource({ source: s, trigger }), []);
   const closeSource = useCallback(() => setSource(null), []);
@@ -65,7 +78,7 @@ export function App() {
           <ApprovalQueue approvals={demo.approvals} newIds={demo.newIds} needsHuman={demo.needsHuman} onOpenSource={openSource} onAudit={demo.audit} auditDisabled={demo.composerDisabled || demo.sending || demo.run.phase === "running"} />
         </aside>
       </div>
-      <TourDialog open={tour !== null} onClose={() => setTour(null)} returnFocusTo={tour?.trigger ?? null} onTab={setTab} />
+      <TourDialog open={tour !== null} onClose={closeTour} returnFocusTo={tour?.trigger ?? null} onTab={setTab} />
       <SourceDrawer source={source?.source ?? null} returnFocusTo={source?.trigger ?? null} onClose={closeSource} />
       <TabBar tab={tab} onChange={setTab} queueCount={demo.approvals.pending.length} />
     </div>
