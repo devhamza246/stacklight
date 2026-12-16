@@ -39,11 +39,13 @@ export function Icon({ name, large = false }: { name: IconName; large?: boolean 
 }
 
 export function Logo() {
+  // Three lines of text; the middle one is under the marker. Same idea as the highlighted citation in an answer.
   return (
-    <svg className="logo" viewBox="0 0 28 28" aria-hidden="true">
-      <rect x="3" y="4" width="22" height="6" rx="3" fill="currentColor" />
-      <rect x="3" y="11" width="22" height="6" rx="3" fill="currentColor" opacity=".6" />
-      <rect x="3" y="18" width="22" height="6" rx="3" fill="currentColor" opacity=".3" />
+    <svg className="logo" viewBox="0 0 30 30" aria-hidden="true">
+      <rect x="1" y="11" width="28" height="9" fill="var(--marker)" />
+      <rect x="4" y="5" width="22" height="3" fill="currentColor" />
+      <rect x="4" y="13.5" width="15" height="3.4" fill="currentColor" />
+      <rect x="4" y="23" width="18" height="3" fill="currentColor" />
     </svg>
   );
 }
