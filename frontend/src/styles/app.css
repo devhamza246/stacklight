@@ -11,15 +11,17 @@
 
 /* ---------- Composer: mode toggle, tone ---------- */
 .composer-modes { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); flex-wrap: wrap; }
-.seg { display: inline-flex; padding: 2px; border-radius: 10px; background: var(--surface-2); border: 1px solid var(--border); }
+.seg { display: inline-flex; border-radius: var(--radius-sm); border: 1.5px solid var(--text); overflow: hidden; }
 .seg button {
-  min-height: 32px; padding: 0 12px; border: 0; border-radius: 8px; background: transparent;
-  color: var(--text-2); font-size: var(--fs-xs); font-weight: 600;
+  min-height: 30px; padding: 0 14px; border: 0; border-radius: 0; background: transparent;
+  color: var(--text); font-size: var(--fs-xs); font-weight: 600;
 }
-.seg button[aria-pressed="true"] { background: var(--surface); color: var(--text); box-shadow: var(--shadow-sm); outline: 1px solid var(--border-strong); }
+.seg button + button { border-left: 1.5px solid var(--text); }
+.seg button:hover { background: var(--highlight); }
+.seg button[aria-pressed="true"] { background: var(--text); color: var(--surface); }
 @media (max-width: 1023px) { .seg button { min-height: 40px; padding: 0 14px; } }
 .tone select {
-  min-height: 32px; border-radius: 8px; border: 1px solid var(--border-strong); background: var(--surface);
+  min-height: 32px; border-radius: var(--radius-sm); border: 1.5px solid var(--text); background: var(--surface);
   color: var(--text); font: inherit; font-size: var(--fs-xs); padding: 0 8px;
 }
 @media (max-width: 1023px) { .tone select { min-height: 40px; } }
@@ -37,7 +39,7 @@
 /* ---------- Answer card ---------- */
 .skeleton { display: grid; gap: 10px; padding: 4px 0 8px; }
 .skeleton i {
-  display: block; height: 14px; border-radius: 7px; width: 100%;
+  display: block; height: 14px; border-radius: 0; width: 100%;
   background: linear-gradient(90deg, var(--surface-2) 25%, var(--surface-3) 50%, var(--surface-2) 75%);
   background-size: 200% 100%; animation: shimmer 1.4s linear infinite;
 }
@@ -49,15 +51,16 @@
 .closest li { padding: 0; margin: 0; }
 .closest-btn {
   display: flex; align-items: center; gap: 12px; width: 100%; min-height: 48px; padding: 10px 12px; text-align: left;
-  border-radius: 10px; background: var(--surface); border: 1px solid var(--border); font-size: var(--fs-sm); color: var(--text);
+  border-radius: var(--radius-sm); background: var(--surface); border: 1px solid var(--border-strong); font-size: var(--fs-sm); color: var(--text);
 }
-.closest-btn:hover { border-color: var(--accent); }
+.closest-btn:hover { background: var(--highlight); border-color: var(--text); }
 .closest-btn > span:nth-of-type(1) { min-width: 0; flex: 1; }
 .closest-btn .t { display: block; font-weight: 600; }
 .closest-btn .p { display: block; color: var(--text-2); font-size: var(--fs-xs); overflow-wrap: anywhere; }
 .closest-btn .tag { margin-left: auto; font-size: var(--fs-xs); color: var(--text-2); white-space: nowrap; }
+/* the audit sheet reads like the answer sheet */
 .audit-body .finding-list { display: grid; gap: 10px; }
-.finding-list li { display: flex; gap: 10px; align-items: flex-start; font-size: var(--fs-base); line-height: 1.5; }
+.finding-list li { display: flex; gap: 10px; align-items: flex-start; font: 400 var(--fs-md)/1.5 var(--font-serif); }
 .finding-list .badge { flex: none; margin-top: 2px; }
 .audit-sum { margin-top: var(--sp-3); font-size: var(--fs-sm); color: var(--text-2); }
 .draft-body { white-space: pre-wrap; overflow-wrap: anywhere; }
@@ -71,7 +74,7 @@
 .trace-foot { align-items: center; }
 
 /* ---------- Approval queue ---------- */
-.q-error { margin: 10px 16px 0; padding: 8px 12px; border-radius: 10px; border: 1px solid var(--danger-border); background: var(--danger-bg); color: var(--danger-text); font-size: var(--fs-xs); font-weight: 600; }
+.q-error { margin: 10px 16px 0; padding: 8px 12px; border-radius: var(--radius-sm); border: 1px solid var(--danger-border); background: var(--danger-bg); color: var(--danger-text); font-size: var(--fs-xs); font-weight: 600; }
 .q-sub { overflow-wrap: anywhere; }
 .q-title { overflow-wrap: anywhere; }
 .q-scope .badge { margin-left: 2px; }
@@ -80,7 +83,7 @@
 .docdiff .diff { margin-bottom: 0; }
 .q-card .draft { margin-bottom: 0; }
 .draft-cites { margin-top: 10px; font-size: var(--fs-xs); color: var(--text-2); display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
-.generic-payload { margin: 0; padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface-2); font: 12px/1.5 var(--font-mono); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 220px; overflow: auto; }
+.generic-payload { margin: 0; padding: 10px 12px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background: var(--surface-2); font: 12px/1.5 var(--font-mono); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 220px; overflow: auto; }
 .receipt { animation: slidein .4s var(--ease) backwards; }
 .q-card .q-actions .btn svg.i { margin-right: 0; }
 .queue-list { padding-top: 0; }
@@ -121,3 +124,13 @@
   .dock .composer-box { padding: 8px 8px 8px 12px; gap: 6px; }
 }
 .docdiff .q-scope { margin: 10px 0 0; }
+
+/* ---------- Phone header: keep the status, help and theme controls inside 360 px ---------- */
+@media (max-width: 520px) {
+  .topbar { padding: 0 var(--sp-3); gap: var(--sp-2); }
+  .brand { gap: var(--sp-2); }
+  .wordmark { font-size: 20px; }
+  .topbar-actions { gap: 2px; }
+  .status-pill { padding: 0 8px; gap: 6px; font-size: 11px; }
+  .tour-btn { padding: 0 10px; }
+}

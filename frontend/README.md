@@ -1,7 +1,7 @@
 # Stacklight frontend
 
 React 18 + TypeScript + Vite. Hand-written CSS driven by the design tokens in `src/styles/tokens.css`
-(copied from `docs/design/`, which stays the reference). Inter is self-hosted via `@fontsource-variable/inter`.
+(copied from `docs/design/`, which stays the reference). IBM Plex Serif, Sans and Mono are self-hosted via `@fontsource/ibm-plex-*`.
 No CDN, no UI kit, no icon font; icons are inline SVG (`components/Icon.tsx`).
 
 Node is **not** installed on the host. Every Node command runs in the official `node:22-slim` image through `make`:
