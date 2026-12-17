@@ -419,3 +419,11 @@ svg.i.lg { width: 20px; height: 20px; }
 .tour-btn { gap: 6px; }
 @media (max-width: 480px) { .tour-btn .tour-label { display: none; } }
 .intro .intro-tour { margin-top: var(--sp-2); font-size: var(--fs-sm); }
+
+/* Touch targets: at least 44px on phones, tablets and any coarse pointer. */
+@media (max-width: 1024px), (pointer: coarse) {
+  html .btn, html .btn-sm, html .seg button, html .tone select, html .source-link { min-height: 44px; }
+  html .icon-btn, html .icon-btn.theme-toggle { width: 44px; min-width: 44px; height: 44px; }
+  html .btn.btn-sm { min-width: 44px; }
+  html .link-btn { min-height: 44px; display: inline-flex; align-items: center; }
+}
