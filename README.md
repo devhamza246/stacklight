@@ -231,3 +231,9 @@ Demo recording plan: [docs/demo-script.md](docs/demo-script.md). UI design notes
 deviations from the mockups: [docs/design/README.md](docs/design/README.md).
 
 License: MIT (see `LICENSE`). Third-party corpus documents keep their own licenses, see `corpus/LICENSES.md`.
+
+---
+
+More on how Stacklight was designed and what it does: [Stacklight project write-up on hamzacodes.dev](https://hamzacodes.dev/projects/stacklight).
+
+Built by Hamza Hameed, Python backend & AI engineer in Lahore - [hamzacodes.dev](https://hamzacodes.dev)
