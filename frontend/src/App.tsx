@@ -8,6 +8,7 @@ import { TabBar, type Tab } from "./components/TabBar";
 import { ThemeToggle } from "./components/ThemeToggle";
 import { TourDialog } from "./components/TourDialog";
 import { TraceGraph } from "./components/TraceGraph";
+import { markTourSeen, scheduleAutoTour } from "./lib/tourAuto";
 import { useDemo } from "./state/useDemo";
 
 export function App() {
@@ -18,18 +19,9 @@ export function App() {
   const [tour, setTour] = useState<{ trigger: HTMLElement | null } | null>(null);
   const openTour = useCallback((e: { currentTarget: HTMLElement }) => setTour({ trigger: e.currentTarget }), []);
 
-  // First visit: start the spotlight tour by itself (once; remembered in localStorage, which may be unavailable).
-  useEffect(() => {
-    let seen = false;
-    try { seen = !!localStorage.getItem("stacklight-tour-seen"); } catch { /* storage blocked: treat as unseen */ }
-    if (seen || navigator.webdriver) return;
-    const t = setTimeout(() => setTour({ trigger: null }), 1500);
-    return () => clearTimeout(t);
-  }, []);
-  const closeTour = useCallback(() => {
-    try { localStorage.setItem("stacklight-tour-seen", "1"); } catch { /* ignore */ }
-    setTour(null);
-  }, []);
+  // First visit: start the spotlight tour by itself, unless the visitor is already using the page.
+  useEffect(() => (navigator.webdriver ? undefined : scheduleAutoTour(() => setTour({ trigger: null }))), []);
+  const closeTour = useCallback(() => { markTourSeen(); setTour(null); }, []);
 
   const openSource = useCallback((s: OpenSource, trigger: HTMLElement) => setSource({ source: s, trigger }), []);
   const closeSource = useCallback(() => setSource(null), []);

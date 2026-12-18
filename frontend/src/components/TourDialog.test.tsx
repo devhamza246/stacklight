@@ -56,4 +56,29 @@ describe("TourDialog", () => {
     rerender(<TourDialog open={false} onClose={onClose} returnFocusTo={trigger} />);
     expect(document.activeElement).toBe(trigger);
   });
+
+  it("moves with the arrow keys", async () => {
+    mountTargets();
+    const user = userEvent.setup();
+    render(<TourDialog open onClose={() => {}} returnFocusTo={null} />);
+    expect(screen.getByText(`Step 1 of ${TOUR_STEPS.length}`)).toBeInTheDocument();
+    await user.keyboard("{ArrowRight}");
+    expect(screen.getByText(`Step 2 of ${TOUR_STEPS.length}`)).toBeInTheDocument();
+    await user.keyboard("{ArrowLeft}");
+    expect(screen.getByText(`Step 1 of ${TOUR_STEPS.length}`)).toBeInTheDocument();
+  });
+
+  it("docks the card to the bottom on a phone-width screen", () => {
+    mountTargets();
+    document.querySelectorAll("#fx > *").forEach((el) => {
+      el.getBoundingClientRect = () => new DOMRect(10, 100, 300, 60);
+    });
+    vi.stubGlobal("innerWidth", 375);
+    vi.stubGlobal("innerHeight", 700);
+    render(<TourDialog open onClose={() => {}} returnFocusTo={null} />);
+    // Step 1 has no target; go to a targeted step.
+    return userEvent.setup().click(screen.getByRole("button", { name: "Next" })).then(() => {
+      expect(screen.getByRole("dialog").className).toContain("tour-dock");
+    });
+  });
 });
