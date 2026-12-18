@@ -1,0 +1,111 @@
+/* Motion layer. Purpose-driven, additive to base.css/app.css.
+   Rules: transform/opacity only (one paint-only exception: the marker sweep), nothing changes layout size,
+   everything is switched off by the prefers-reduced-motion block at the end of this file.
+   Language: the yellow marker is the only thing that "draws"; sheets slide in like paper laid on the desk. */
+
+:root {
+  --ease-out: cubic-bezier(.16, 1, .3, 1);
+  --dur-1: 160ms;
+  --dur-2: 280ms;
+  --dur-3: 480ms;
+}
+
+@keyframes rise { from { opacity: 0; transform: translateY(10px); } }
+@keyframes pop { 0% { transform: scale(.6); opacity: 0; } 60% { transform: scale(1.12); opacity: 1; } 100% { transform: scale(1); } }
+@keyframes stamp { 0% { transform: scale(1.35) rotate(-2deg); opacity: 0; } 55% { transform: scale(.97); opacity: 1; } 100% { transform: none; } }
+@keyframes sweep-x { from { transform: scaleX(0); } }
+@keyframes mark-sweep { from { background-size: 0% 100%; box-shadow: inset 0 0 0 transparent; } }
+@keyframes shake { 0%, 100% { transform: none; } 20% { transform: translateX(-5px); } 40% { transform: translateX(4px); } 60% { transform: translateX(-3px); } 80% { transform: translateX(2px); } }
+@keyframes bump { 40% { transform: scale(1.35); } }
+@keyframes ping { from { transform: scale(1); opacity: .55; } to { transform: scale(2.6); opacity: 0; } }
+
+/* ---------- First impression: the intro assembles top-down ---------- */
+.intro > *, .is-centered .composer, .chips { animation: rise var(--dur-3) var(--ease-out) backwards; }
+.intro > :nth-child(1) { animation-delay: 40ms; }
+.intro > :nth-child(2) { animation-delay: 110ms; }
+.intro > :nth-child(3) { animation-delay: 180ms; }
+.intro > :nth-child(4) { animation-delay: 240ms; }
+.is-centered .composer { animation-delay: 300ms; }
+.chips { animation-delay: 380ms; }
+.chips .chip { animation: rise var(--dur-3) var(--ease-out) backwards; }
+.chips .chip:nth-child(1) { animation-delay: 420ms; }
+.chips .chip:nth-child(2) { animation-delay: 480ms; }
+.chips .chip:nth-child(3) { animation-delay: 540ms; }
+.chips .chip:nth-child(4) { animation-delay: 600ms; }
+
+/* ---------- Asking: question lands, answer sheet is laid on the desk ---------- */
+.msg-user { animation: rise var(--dur-2) var(--ease-out) backwards; }
+.answer-card, .callout, .banner { animation: rise var(--dur-3) var(--ease-out) backwards; }
+.banner.is-danger, .callout-danger { animation-name: rise, shake; animation-duration: var(--dur-3), 420ms; animation-delay: 0ms, 120ms; animation-timing-function: var(--ease-out), ease-in-out; animation-fill-mode: backwards, none; }
+
+/* Verifying -> verified: the badge is stamped, each paragraph and citation arrives in order */
+.answer-head .badge-ok, .answer-head .badge-warn { animation: stamp var(--dur-2) var(--ease-out) backwards; transform-origin: left center; }
+.answer-body > p { animation: rise var(--dur-3) var(--ease-out) backwards; }
+.answer-body > p:nth-of-type(2) { animation-delay: 80ms; }
+.answer-body > p:nth-of-type(3) { animation-delay: 160ms; }
+.cite { animation: pop var(--dur-2) var(--ease-out) backwards; transition: transform var(--dur-1) var(--ease-out), background var(--dur-1), color var(--dur-1); }
+.cite:nth-of-type(2) { animation-delay: 70ms; }
+.cite:nth-of-type(3) { animation-delay: 140ms; }
+.cite:nth-of-type(4) { animation-delay: 210ms; }
+.cite:hover { transform: translateY(-2px); }
+.answer-sources .source-link { animation: rise var(--dur-2) var(--ease-out) backwards; transition: background var(--dur-1), border-color var(--dur-1), transform var(--dur-1) var(--ease-out); }
+.answer-sources .source-link:nth-child(2) { animation-delay: 70ms; }
+.answer-sources .source-link:nth-child(3) { animation-delay: 140ms; }
+.answer-foot { animation: rise var(--dur-2) var(--ease-out) backwards; }
+
+/* Skeleton: a slow marker underline sweeps the first line while sources are verified */
+.skeleton i:nth-child(2) { animation-delay: .15s; }
+.skeleton i:nth-child(3) { animation-delay: .3s; }
+
+/* ---------- Evidence: the marker is drawn over the cited sentence when the source opens ---------- */
+.passage mark {
+  background: linear-gradient(var(--highlight), var(--highlight)) no-repeat left center / 100% 100%;
+  animation: mark-sweep 650ms var(--ease-out) 320ms backwards;
+}
+.passage tr.cited th, .passage tr.cited td { animation: fade 500ms ease-out 320ms backwards; }
+.passage tr.cited mark { background: none; animation: none; }
+
+/* ---------- Trace: running node breathes, connectors draw, metrics settle ---------- */
+.step { animation: rise var(--dur-2) var(--ease-out) backwards; }
+.step:nth-child(2) { animation-delay: 50ms; }
+.step:nth-child(3) { animation-delay: 100ms; }
+.step:nth-child(4) { animation-delay: 150ms; }
+.step:nth-child(5) { animation-delay: 200ms; }
+.step.is-active, .step.is-done { animation: none; }
+.is-active .node { position: relative; }
+.is-active .node::after { content: ""; position: absolute; inset: 0; border: 2px solid var(--text); border-radius: inherit; animation: ping 1.6s ease-out infinite; pointer-events: none; }
+.is-error .node { animation: shake 420ms ease-in-out; }
+.totals.is-live { animation: none; }
+
+/* ---------- Approval queue ---------- */
+.q-card { transition: transform var(--dur-2) var(--ease-out), box-shadow var(--dur-2) var(--ease-out); }
+@media (hover: hover) { .q-card:hover { transform: translateY(-2px); box-shadow: var(--shadow-sheet), 0 10px 22px -16px rgb(20 23 28 / .35); } }
+.q-card.is-new { position: relative; }
+.q-card.is-new::after { /* a marker strip is laid along the top of a new proposal, then fades */
+  content: ""; position: absolute; left: 0; right: 0; top: 0; height: 4px; background: var(--marker);
+  transform-origin: left; animation: sweep-x 600ms var(--ease-out) 150ms backwards, fade 400ms reverse 2.4s forwards; pointer-events: none;
+}
+.count-badge, .tab .count { animation: bump 380ms var(--ease-out); }
+.receipt .i { animation: pop var(--dur-2) var(--ease-out) 120ms backwards; }
+.empty { animation: rise var(--dur-3) var(--ease-out) backwards; }
+.empty .ring { animation: pop var(--dur-3) var(--ease-out) 120ms backwards; }
+
+/* ---------- Navigation, controls: confirm every press ---------- */
+.btn, .chip, .seg button, .source-link, .closest-btn { transition: background var(--dur-fast), border-color var(--dur-fast), color var(--dur-fast), transform var(--dur-1) var(--ease-out); }
+.btn:active:not(:disabled):not([aria-disabled="true"]), .chip:active:not(:disabled), .seg button:active, .source-link:active, .closest-btn:active, .cite:active { transform: scale(.97); }
+.chip:hover:not(:disabled) { transform: translateX(3px); }
+.tab { transition: color var(--dur-1), background var(--dur-1); }
+.tab:active { background: var(--surface-2); }
+.tab[aria-current="true"]::before { transform-origin: left; animation: sweep-x var(--dur-2) var(--ease-out) backwards; }
+.app[data-tab] [data-panel] { animation: rise var(--dur-2) var(--ease-out) backwards; }
+.app[data-tab="chat"] [data-panel="chat"] { animation: none; }
+.status-pill .dot { position: relative; }
+.status-pill:not(.is-paused) .dot::after { content: ""; position: absolute; inset: 0; border-radius: 50%; background: var(--ok-text); animation: ping 2.4s ease-out infinite; }
+
+/* Source drawer on desktop gets a soft scrim fade too */
+@media (min-width: 1024px) { .drawer { box-shadow: var(--shadow-lg); } }
+
+/* ---------- Reduced motion: no movement at all. State changes stay visible, they just appear. ---------- */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
+}
