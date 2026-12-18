@@ -58,7 +58,7 @@ const GAP = 14;
 const MARGIN = 12;
 const PAD = 6;
 
-interface Placement { rect: DOMRect | null; left: number; top: number; side: Side | "center"; arrow: number }
+interface Placement { rect: DOMRect | null; left: number; top: number; side: Side | "center" | "dock"; arrow: number }
 
 function place(target: Element | null, pop: { w: number; h: number }, sides: Side[]): Placement {
   const vw = window.innerWidth;
@@ -71,6 +71,9 @@ function place(target: Element | null, pop: { w: number; h: number }, sides: Sid
   const top = Math.max(raw.top, 0);
   const bottom = Math.min(raw.bottom, vh);
   const rect = new DOMRect(raw.left, top, raw.width, Math.max(bottom - top, 0));
+  const dock = () => ({ rect, left: MARGIN, top: Math.max(MARGIN, vh - pop.h - MARGIN), side: "dock" as const, arrow: 0 });
+  // Phones: always dock the card at the bottom, keep the spotlight above it.
+  if (vw <= 520) return dock();
   const clampX = (x: number) => Math.min(Math.max(x, MARGIN), vw - pop.w - MARGIN);
   const clampY = (y: number) => Math.min(Math.max(y, MARGIN), vh - pop.h - MARGIN);
   const cx = rect.left + rect.width / 2;
@@ -87,7 +90,7 @@ function place(target: Element | null, pop: { w: number; h: number }, sides: Sid
     }
   }
   // Nothing fits beside it (small screens, tall targets): dock the card at the bottom, keep the spotlight.
-  return { rect, left: clampX((vw - pop.w) / 2), top: clampY(vh - pop.h - MARGIN), side: "center", arrow: 0 };
+  return dock();
 }
 
 /** Guided tour: a popover anchored to the real UI element it explains, with that element spotlit. */
@@ -110,11 +113,17 @@ export function TourDialog({ open, onClose, returnFocusTo, onTab }: {
     setSteps(TOUR_STEPS.filter((s) => !s.target || document.querySelector(s.target)));
     setI(0);
     const trigger = returnFocusTo;
-    const onKey = (e: globalThis.KeyboardEvent) => { if (e.key === "Escape") { e.stopPropagation(); closeRef.current(); } };
+    const onKey = (e: globalThis.KeyboardEvent) => {
+      if (e.key === "Escape") { e.stopPropagation(); closeRef.current(); }
+      else if (e.key === "ArrowRight") { e.preventDefault(); setI((n) => Math.min(n + 1, stepsLen.current - 1)); }
+      else if (e.key === "ArrowLeft") { e.preventDefault(); setI((n) => Math.max(n - 1, 0)); }
+    };
     document.addEventListener("keydown", onKey);
     return () => { document.removeEventListener("keydown", onKey); setPl(null); if (trigger?.isConnected) trigger.focus(); };
   }, [open, returnFocusTo]);
 
+  const stepsLen = useRef(steps.length);
+  stepsLen.current = steps.length;
   const step = steps[Math.min(i, steps.length - 1)];
 
   const measure = useCallback(() => {
@@ -131,7 +140,7 @@ export function TourDialog({ open, onClose, returnFocusTo, onTab }: {
     if (step.tab) tabRef.current?.(step.tab);
     const run = () => {
       const target = step.target ? document.querySelector(step.target) : null;
-      target?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+      target?.scrollIntoView?.({ block: window.innerWidth <= 520 ? "start" : "nearest", inline: "nearest", behavior: "auto" });
       measure();
     };
     const raf = requestAnimationFrame(() => { run(); headingRef.current?.focus({ preventScroll: true }); });
