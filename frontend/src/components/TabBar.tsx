@@ -15,7 +15,7 @@ export function TabBar({ tab, onChange, queueCount }: { tab: Tab; onChange: (t: 
         <button key={t.id} className="tab" type="button" aria-current={tab === t.id ? "true" : "false"} onClick={() => onChange(t.id)}>
           <Icon name={t.icon} large />
           {t.label}
-          {t.id === "queue" && queueCount > 0 && <span className="count" aria-label={`${queueCount} items to review`}>{queueCount}</span>}
+          {t.id === "queue" && queueCount > 0 && <span key={queueCount} className="count" aria-label={`${queueCount} items to review`}>{queueCount}</span>}
         </button>
       ))}
     </nav>

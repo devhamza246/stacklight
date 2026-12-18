@@ -54,7 +54,7 @@ export function ApprovalQueue({ approvals, newIds, needsHuman, onOpenSource, onA
       <div className="panel-head">
         <h2 id="queue-h">
           <Icon name="inbox" />Approval queue
-          {pending.length > 0 && <span className="count-badge" aria-label={`${pending.length} pending`}>{pending.length}</span>}
+          {pending.length > 0 && <span key={pending.length} className="count-badge" aria-label={`${pending.length} pending`}>{pending.length}</span>}
         </h2>
         {onAudit && (
           <button className="btn btn-sm" type="button" onClick={onAudit} disabled={auditDisabled}>
