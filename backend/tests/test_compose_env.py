@@ -36,3 +36,13 @@ def test_compose_defaults_match_settings_defaults_for_operational_vars():
         assert float(default) == float(d[name.lower()]), name
     assert re.search(r":-false\}", compose["TRUST_PROXY_HEADERS"]) and d["trust_proxy_headers"] is False
     assert re.search(r":-true\}", compose["AUTO_SEED"]) and d["auto_seed"] is True
+
+
+def test_worker_healthcheck_does_not_import_the_app():
+    """`celery -A app.tasks.celery_app ...` imports torch via the ingestion pipeline: 10s+ under load,
+    which exceeded the check timeout and flapped the worker to unhealthy. Ping with a bare Celery client."""
+    compose = yaml.safe_load((ROOT / "docker-compose.yml").read_text())
+    hc = compose["services"]["worker"]["healthcheck"]
+    cmd = " ".join(hc["test"])
+    assert "app.tasks" not in cmd and "-A app" not in cmd
+    assert "control.ping" in cmd
