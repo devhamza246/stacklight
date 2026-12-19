@@ -62,9 +62,11 @@ services:
       - hf_cache:/home/app/.cache/huggingface
     mem_limit: 1g
     healthcheck:
-      test: ["CMD-SHELL", "celery -A app.tasks.celery_app inspect ping -d celery@$$HOSTNAME --timeout 5"]
+      # A bare Celery client: `celery -A app.tasks.celery_app` would import the app (and torch) on
+      # every check, 10s+ when the host is busy, which flapped the worker to unhealthy.
+      test: ["CMD", "python", "-c", "import os,socket,sys;from celery import Celery;sys.exit(0 if Celery(broker=os.environ['REDIS_URL']).control.ping(destination=['celery@'+socket.gethostname()],timeout=5) else 1)"]
       interval: 30s
-      timeout: 10s
+      timeout: 15s
       retries: 3
       start_period: 30s
     networks: [stacklight]
