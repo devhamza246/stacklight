@@ -73,6 +73,11 @@ curl -s http://127.0.0.1:8780/health            # {"status":"ok"}
 curl -s http://127.0.0.1:8780/api/status        # documents, kb_ready, spend_today_usd, cap_usd, status
 ```
 
+On the server use `./deploy.sh` instead: it first pulls the image CI built and scanned for the checkout's commit
+(`ghcr.io/devhamza246/stacklight-app:<sha>`, needs `docker login ghcr.io` on the host) and starts it with `--no-build`. If the
+pull fails, CI has not published the commit yet, the checkout has local edits, or `STACKLIGHT_IMAGE_MODE=build` is set, it
+builds on the host instead.
+
 First start downloads the two small models and seeds 81 documents (about 1.5 minutes on the build machine; the UI shows
 "Preparing the knowledge base..." until `kb_ready` is true). The first image build is slow (CPU torch); later code
 changes reuse the dependency layer.
