@@ -2,6 +2,7 @@ import { useEffect, useRef, type RefObject } from "react";
 import type { Tone } from "../api/types";
 import type { RunState } from "../state/runReducer";
 import { formatCost, formatLatency } from "../lib/format";
+import { scrollToResult } from "../lib/scrollToResult";
 import { AnswerCard } from "./AnswerCard";
 import { AuditCard } from "./AuditCard";
 import { Banner, type Notice } from "./Banner";
@@ -44,6 +45,8 @@ interface Props {
 export function ChatPanel(p: Props) {
   const { run, submitted, notice, composer: c } = p;
   const threadRef = useRef<HTMLDivElement>(null);
+  const resultRef = useRef<HTMLDivElement>(null);
+  const prevPhase = useRef(run.phase);
   const idle = submitted === null && run.phase === "idle";
   const running = run.phase === "running" || p.sending;
   const text = c.mode === "draft" ? c.draftText : c.askText;
@@ -53,11 +56,21 @@ export function ChatPanel(p: Props) {
   useEffect(() => {
     const el = threadRef.current;
     if (!el) return;
+    if (run.phase === "done") return; // the result scroll below takes over once the run finishes
     if (el.scrollHeight - el.scrollTop - el.clientHeight < 160) {
       const reduce = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
       el.scrollTo?.({ top: el.scrollHeight, behavior: reduce ? "auto" : "smooth" });
     }
   }, [run.text, run.citations.length, run.phase, run.findings.length, notice]);
+
+  // When a run finishes, bring the result into view and focus it (no-op if it is already on screen).
+  useEffect(() => {
+    const was = prevPhase.current;
+    prevPhase.current = run.phase;
+    if (was !== "running" || run.phase !== "done") return;
+    const thread = threadRef.current, result = resultRef.current;
+    return thread && result ? scrollToResult(thread, result) : undefined;
+  }, [run.phase]);
 
   const composerEl = (hero: boolean) => (
     <Composer
@@ -125,7 +138,7 @@ export function ChatPanel(p: Props) {
             <div className="msg-user"><p><span className="sr-only">You asked: </span>{submitted}</p></div>
           )}
           {banner}
-          {body}
+          {body && <div className="result" ref={resultRef}>{body}</div>}
         </div>
       </div>
       <div className="dock">{composerEl(false)}</div>
