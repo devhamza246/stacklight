@@ -129,5 +129,6 @@ def _tracing_breaker_reset(monkeypatch):
     monkeypatch.setenv("TRACE_DB_TIMEOUT_S", "10")
     get_settings.cache_clear()
     monkeypatch.setattr(store, "_skip_until", 0.0)
+    monkeypatch.setattr(store, "_unsaved", {})
     yield
     get_settings.cache_clear()

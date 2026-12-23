@@ -628,3 +628,37 @@ async def test_curate_slot_released_when_run_creation_fails(mgr, llm, monkeypatc
     with pytest.raises(RuntimeError):
         await mgr.start("audit", "curate", "support")
     assert mgr._curating == 0 and mgr.pending == 0
+
+
+# ---- what a run leaves behind ----
+async def test_secrets_are_redacted_before_anything_is_stored(mgr, llm, monkeypatch):
+    seen = []
+
+    async def fake_draft(ticket, tone):
+        seen.append(ticket)
+        return Draft("", [], True)
+
+    monkeypatch.setattr(orchestrator, "draft", fake_draft)
+    rid = await mgr.start("Login fails, password: hunter2hunter2 please help", "draft", "support")
+    await mgr.wait(rid)
+    [(stored,)] = db_rows("select message from runs where id=%s", rid)
+    assert "hunter2" not in stored and "[REDACTED]" in stored and "please help" in stored
+    assert "hunter2" not in seen[0]
+
+
+@pytest.mark.parametrize("outcome", ["done", "failed"])
+async def test_checkpoints_are_deleted_when_the_run_ends(pool, llm, hits, outcome):
+    if outcome == "failed":
+        llm.fail_all = LLMUnavailable("down")
+    rt = await graph_runtime.open_graph()
+    assert rt.checkpointer_kind == "postgres"
+    m = runs.RunManager(rt.graph)
+    try:
+        rid = await m.start("What is the refund window?", "ask", "support")
+        await m.wait(rid)
+        assert (await run_store.get(rid))["status"] == outcome
+        for table in ("checkpoints", "checkpoint_blobs", "checkpoint_writes"):
+            assert db_rows(f"select count(*) from {table} where thread_id=%s", rid) == [(0,)], table
+    finally:
+        await m.shutdown()
+        await rt.close()

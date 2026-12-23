@@ -18,7 +18,7 @@ from starlette.responses import JSONResponse
 from app.config import get_settings
 from app.db import get_pool
 from app.safety import reset
-from app.tracing.store import spend_today
+from app.tracing.store import spend_today, unsaved_today
 
 _now: Callable[[], datetime] = lambda: datetime.now(UTC)  # noqa: E731  patchable in tests
 
@@ -52,6 +52,9 @@ async def current() -> Spend:
     usd, known = await spend_today()
     if not known:
         usd += await _unknown_runs_today() * s.unknown_cost_per_run_usd
+    lost_usd, lost_runs = unsaved_today()
+    usd += lost_usd + lost_runs * s.unknown_cost_per_run_usd
+    known = known and not lost_runs
     return Spend(round(usd, 6), known, usd >= s.daily_spend_cap_usd)
 
 

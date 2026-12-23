@@ -152,3 +152,35 @@ async def test_known_model_cost_known(monkeypatch):
 
     monkeypatch.setattr(client.litellm, "acompletion", stub)
     assert (await client.complete([{"role": "user", "content": "x"}])).cost_known is True
+
+
+@pytest.mark.parametrize("model", ["claude-sonnet-99", "anthropic/claude-unlisted-1"])
+async def test_unlisted_claude_model_is_not_reported_as_free(monkeypatch, model):
+    """LiteLLM answers $0 (instead of raising) for Claude names it has no price for."""
+    async def stub(**kwargs):
+        return _response()
+
+    monkeypatch.setattr(client.litellm, "acompletion", stub)
+    r = await client.complete([{"role": "user", "content": "x"}], model=model)
+    assert r.cost_usd == 0.0 and r.cost_known is False
+
+
+async def test_explicitly_free_model_stays_known(monkeypatch):
+    monkeypatch.setitem(client.litellm.model_cost, "ollama/free", {
+        "input_cost_per_token": 0.0, "output_cost_per_token": 0.0, "litellm_provider": "ollama", "mode": "chat"})
+    assert client._cost("ollama/free", 100, 20) == (0.0, True)
+
+
+async def test_output_is_capped_and_never_above_the_models_own_limit(monkeypatch):
+    captured = []
+
+    async def stub(**kwargs):
+        captured.append(kwargs["max_tokens"])
+        return _response()
+
+    monkeypatch.setattr(client.litellm, "acompletion", stub)
+    monkeypatch.setitem(client.litellm.model_cost, "tiny", {
+        "max_output_tokens": 1000, "litellm_provider": "openai", "mode": "chat"})
+    await client.complete([{"role": "user", "content": "x"}])
+    await client.complete([{"role": "user", "content": "x"}], model="tiny")
+    assert captured == [get_settings().llm_max_output_tokens, 1000]

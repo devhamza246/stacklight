@@ -44,6 +44,14 @@ def record_usage(result) -> None:
             span.set_attribute(key, cast(v))
 
 
+def mark_cost_unknown() -> None:
+    """The current span made a call whose cost will never be known (cut short): the spend cap
+    then charges the run its flat estimate instead of nothing. Never raises."""
+    span = ot.get_current_span()
+    if span.is_recording():
+        span.set_attribute(otel.KNOWN, False)
+
+
 def set_attr(key: str, value: str | int | float | bool) -> None:
     """Attach a small free-form attribute (e.g. degraded=True) to the current span; it is
     persisted in the span's attrs. Never raises."""

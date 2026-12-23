@@ -27,6 +27,7 @@ from contextlib import suppress
 
 from pydantic import BaseModel
 
+from app.agents.drafter import redact
 from app.api import events, run_store
 from app.config import get_settings
 from app.llm.client import LLMUnavailable
@@ -143,6 +144,8 @@ class RunManager:
         self._pending += 1  # atomic with the checks above: no await in between
         if mode == "curate":
             self._curating += 1
+        # Before anything is stored: the runs table and the graph's checkpoints both keep this text.
+        message = redact(message)
         run_id = new_run_id()
         try:
             await run_store.create(run_id, mode, message)
@@ -225,7 +228,19 @@ class RunManager:
             self._pending -= 1
             if mode == "curate":
                 self._curating -= 1
+            await self._forget_checkpoints(run_id)
             await buf.close()
+
+    async def _forget_checkpoints(self, run_id: str) -> None:
+        """Graph state is only needed while the run executes (nothing resumes a run), and it holds
+        the visitor's message: delete it as soon as the run ends. Never fails the run."""
+        saver = getattr(self.graph, "checkpointer", None)
+        if not saver:
+            return
+        try:
+            await saver.adelete_thread(run_id)
+        except Exception:
+            log.warning("could not delete checkpoints of run %s", run_id, exc_info=True)
 
     async def _fail(self, run_id, buf, code, message, result) -> None:
         with suppress(Exception):

@@ -12,7 +12,7 @@ import json
 import logging
 import time
 from dataclasses import asdict, dataclass, field
-from datetime import datetime
+from datetime import UTC, date, datetime
 
 from psycopg.rows import dict_row
 from psycopg_pool import ConnectionPool
@@ -24,6 +24,9 @@ from app.tracing.cost import run_totals
 log = logging.getLogger(__name__)
 _wpool: ConnectionPool | None = None
 _clock = time.monotonic  # patchable in tests
+# Cost of today's spans that could not be written (UTC day -> USD, run ids with unpriced calls):
+# the spend cap must count them. In memory only, so a restart during a DB outage forgets them.
+_unsaved: dict[date, tuple[float, set[str]]] = {}
 _skip_until = 0.0  # circuit breaker: no DB writes before this clock value
 
 
@@ -83,13 +86,30 @@ def write_span(row: SpanRow) -> None:
     trace_breaker_cooldown_s, then one is retried. One warning per trip."""
     global _skip_until
     if _clock() < _skip_until:
+        _note_unsaved(row)
         return
     try:
         _insert(row)
     except Exception as e:
+        _note_unsaved(row)
         _skip_until = _clock() + get_settings().trace_breaker_cooldown_s
         log.warning("tracing DB write failed (%s: %s); skipping writes for %.0fs",
                     type(e).__name__, e, get_settings().trace_breaker_cooldown_s)
+
+
+def _note_unsaved(row: SpanRow) -> None:
+    today = datetime.now(UTC).date()
+    usd, unpriced = _unsaved.get(today, (0.0, set()))
+    if not row.cost_known:
+        unpriced.add(row.run_id)
+    _unsaved.clear()  # only today matters
+    _unsaved[today] = (usd + row.cost_usd, unpriced)
+
+
+def unsaved_today() -> tuple[float, int]:
+    """(USD, runs with unpriced calls) of today's spans that never reached the database."""
+    usd, unpriced = _unsaved.get(datetime.now(UTC).date(), (0.0, set()))
+    return usd, len(unpriced)
 
 
 def _insert(row: SpanRow) -> None:

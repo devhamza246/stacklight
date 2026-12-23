@@ -400,3 +400,64 @@ async def test_decisions_refused_for_the_whole_reset_then_allowed(client, env, m
     aid2 = await propose("reply", {"body": "hi", "citations": [{"document_id": 1}], "tone": "friendly"})
     r = await client.post(f"/api/approvals/{aid2}/decision", json={"approve": True})
     assert r.status_code == 200
+
+
+# ---- spend that never reached the spans table normally ----
+async def _spend_of(run_id, fn, *, expect=None):
+    from app.tracing.trace import run_context
+
+    with run_context(run_id):
+        if expect is None:
+            return await fn()
+        with pytest.raises(expect):
+            await fn()
+
+
+async def test_cost_of_spans_dropped_by_the_breaker_still_counts(env, monkeypatch):
+    from types import SimpleNamespace
+
+    from app.tracing import store
+    from app.tracing.trace import traced
+
+    before = (await spendcap.current()).usd
+    monkeypatch.setattr(store, "_skip_until", store._clock() + 30)
+
+    @traced("a")
+    async def priced():
+        return SimpleNamespace(cost_usd=0.25, cost_known=True)
+
+    @traced("a")
+    async def unpriced():
+        return SimpleNamespace(cost_usd=0.0, cost_known=False)
+
+    await _spend_of("lost-1", priced)
+    await _spend_of("lost-2", unpriced)
+    await _spend_of("lost-2", unpriced)
+    s = await spendcap.current()
+    assert s.usd == pytest.approx(before + 0.25 + get_settings().unknown_cost_per_run_usd)
+    assert s.cost_known is False
+
+
+@pytest.mark.parametrize("how", ["timeout", "cancelled"])
+async def test_llm_calls_cut_short_are_charged_the_flat_cost(env, monkeypatch, how):
+    """The provider may bill a call we stopped waiting for: never count it as free."""
+    from app.llm import client as llm_client
+    from app.tracing.trace import traced
+
+    async def stub(**kw):
+        if how == "timeout":
+            raise llm_client.litellm.Timeout("slow", model="m", llm_provider="anthropic")
+        await asyncio.sleep(30)
+
+    monkeypatch.setattr(llm_client.litellm, "acompletion", stub)
+    before = (await spendcap.current()).usd
+
+    @traced("a")
+    async def call():
+        async with asyncio.timeout(0.05):
+            await llm_client.complete([{"role": "user", "content": "x"}])
+
+    await _spend_of(f"cut-{how}", call,
+                    expect=llm_client.LLMUnavailable if how == "timeout" else TimeoutError)
+    s = await spendcap.current()
+    assert s.usd == pytest.approx(before + get_settings().unknown_cost_per_run_usd)
