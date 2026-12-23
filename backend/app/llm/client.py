@@ -9,6 +9,7 @@ from functools import lru_cache
 import litellm
 
 from app.config import get_settings
+from app.tracing.trace import mark_cost_unknown
 
 
 logger = logging.getLogger(__name__)
@@ -30,12 +31,19 @@ class LLMResult:
     cost_known: bool = True
 
 
+def _max_tokens(model: str) -> int:
+    limit = litellm.model_cost.get(model, {}).get("max_output_tokens")
+    ours = get_settings().llm_max_output_tokens
+    return min(ours, limit) if isinstance(limit, int) and limit > 0 else ours
+
+
 def _kwargs(messages, model, json_schema, **extra) -> dict:
     s = get_settings()
     kw = {
         "model": model or s.llm_model,
         "messages": messages,
         "timeout": s.llm_timeout_s,
+        "max_tokens": _max_tokens(model or s.llm_model),
         **extra,
     }
     if json_schema is not None:
@@ -52,16 +60,26 @@ def _cost(model: str, input_tokens: int, output_tokens: int) -> tuple[float, boo
         p, c = litellm.cost_per_token(
             model=model, prompt_tokens=input_tokens, completion_tokens=output_tokens
         )
-        return float(p + c), True
+        cost = float(p + c)
+        # LiteLLM answers $0 instead of raising for some names it has no price for (any
+        # "claude-*"), so a zero is only believed when the pricing table really lists it.
+        if cost > 0 or not (input_tokens or output_tokens) or _listed_as_free(model):
+            return cost, True
     except litellm.exceptions.BadRequestError:  # model missing from pricing table
-        if model not in _warned_models:
-            _warned_models.add(model)
-            logger.warning(
-                "No LiteLLM pricing for model %r; cost reported as 0.0 (cost_known=False), "
-                "spend cap will not count it",
-                model,
-            )
-        return 0.0, False
+        pass
+    if model not in _warned_models:
+        _warned_models.add(model)
+        logger.warning(
+            "No LiteLLM pricing for model %r; cost reported as 0.0 (cost_known=False), the spend "
+            "cap charges its flat per-run estimate instead",
+            model,
+        )
+    return 0.0, False
+
+
+def _listed_as_free(model: str) -> bool:
+    entry = litellm.model_cost.get(model, {})
+    return entry.get("input_cost_per_token") == 0 and entry.get("output_cost_per_token") == 0
 
 
 async def complete(
@@ -71,7 +89,12 @@ async def complete(
     start = time.perf_counter()
     try:
         resp = await litellm.acompletion(**kw)
-    except Exception as e:  # timeouts, auth, rate limits, provider outages
+    except (asyncio.CancelledError, TimeoutError, litellm.Timeout) as e:
+        mark_cost_unknown()  # the provider may still bill a call we stopped waiting for
+        if isinstance(e, asyncio.CancelledError):
+            raise
+        raise LLMUnavailable(f"{type(e).__name__}: {e}") from e
+    except Exception as e:  # auth, auth, rate limits, provider outages
         raise LLMUnavailable(f"{type(e).__name__}: {e}") from e
     latency_ms = int((time.perf_counter() - start) * 1000)
     usage = resp.usage

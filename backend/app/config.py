@@ -18,6 +18,8 @@ class Settings(BaseSettings):
     redis_url: str = "redis://127.0.0.1:16379/0"
     llm_model: str = "claude-haiku-5-5"
     llm_timeout_s: float = 60
+    # Per call, reasoning included; lowered to the model's own limit when that is smaller.
+    llm_max_output_tokens: int = 8000
     # "local" = sentence-transformers; "litellm" = hosted model named by embedding_model
     embedding_provider: str = "local"
     # Local sentence-transformers model; embedding_dim must match its output size.
