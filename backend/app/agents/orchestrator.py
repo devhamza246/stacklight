@@ -15,7 +15,8 @@ Tracing: retrieve, answer and check are SEPARATE spans, each carrying only its o
 count). The abstention policy runs through the shared pure helper `apply_abstention`.
 `curate` and `draft` are already traced by their own modules.
 
-Retries: LLM-calling nodes get a LangGraph RetryPolicy: one retry, only for LLMUnavailable.
+Retries: LLM-calling nodes get a LangGraph RetryPolicy: one retry, only for LLMUnavailable
+(except `curate`, which retries the single failed call so findings already made are kept).
 Anything else (and a second LLMUnavailable) propagates; the caller (the runs API) maps it to a
 failed run. Agents only ever `propose`, so a failure leaves nothing half-applied; findings
 proposed before an outage stay pending.
@@ -218,7 +219,7 @@ async def curate_node(state: GraphState) -> dict:
 async def draft_node(state: GraphState) -> dict:
     d = await draft(state["message"], state.get("tone", "support"))
     return {"draft": {
-        "body": d.body, "abstained": d.abstained, "approval_id": d.approval_id,
+        "subject": d.subject, "body": d.body, "abstained": d.abstained, "approval_id": d.approval_id,
         "citations": [{"chunk_id": c.chunk_id, "quote": c.quote} for c in d.citations],
         "closest": [_source(h) for h in d.closest]}}
 
@@ -230,7 +231,7 @@ async def _finalize(state: GraphState) -> dict:
     if mode == "curate":
         return {"mode": mode, "findings": state.get("findings", [])}
     if mode == "draft":
-        return {"mode": mode, **state["draft"], "subject": None}
+        return {"mode": mode, **state["draft"]}
     ans, hits = _answer(state["answer"]), _hits(state.get("hits", []))
     by_id = {h.chunk_id: h for h in hits}
     reason = None
@@ -266,7 +267,7 @@ def build_graph(checkpointer: Any = None, *, retry_interval_s: float = 0.5):
     g.add_node("retrieve", retrieve_node, retry_policy=retry)
     g.add_node("answer", answer_node, retry_policy=retry)
     g.add_node("factcheck", factcheck_node, retry_policy=retry)
-    g.add_node("curate", curate_node, retry_policy=retry)
+    g.add_node("curate", curate_node)  # retries per LLM call itself: a rerun would lose its findings
     g.add_node("draft", draft_node, retry_policy=retry)
     g.add_node("finalize", finalize_node)
     g.add_edge(START, "route")

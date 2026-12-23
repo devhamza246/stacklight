@@ -10,7 +10,7 @@ from app.api import graph_runtime, run_store, runs
 from app.api.approvals import router as approvals_router
 from app.api.chat import router as chat_router
 from app.api.kb import router as kb_router
-from app.api.static import install_static
+from app.api.static import content_security_policy, install_static
 from app.api.status import router as status_router
 from app.api.traces import router as traces_router
 from app.config import get_settings
@@ -74,14 +74,18 @@ async def lifespan(_: FastAPI):
             await pool.close()
 
 
-app = FastAPI(title="Stacklight", lifespan=lifespan)
+_docs = {} if get_settings().api_docs else {"docs_url": None, "redoc_url": None, "openapi_url": None}
+app = FastAPI(title="Stacklight", lifespan=lifespan, **_docs)
 app.include_router(traces_router)
 app.include_router(approvals_router)
 app.include_router(chat_router)
 app.include_router(kb_router)
 app.include_router(status_router)
 app.add_middleware(RateLimitMiddleware)
-app.add_middleware(SecurityHeadersMiddleware)  # outermost: also covers rate-limit refusals
+# Outermost: also covers rate-limit refusals. No policy with the API docs on (they load a CDN).
+app.add_middleware(
+    SecurityHeadersMiddleware,
+    csp=None if get_settings().api_docs else content_security_policy(Path(get_settings().static_dir)))
 
 
 @app.get("/health")

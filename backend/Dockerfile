@@ -13,11 +13,10 @@ RUN npm run build
 FROM python:3.12-slim
 WORKDIR /srv
 ENV PYTHONUNBUFFERED=1 PIP_NO_CACHE_DIR=1 STATIC_DIR=/srv/static CORPUS_DIR=/srv/corpus
-COPY backend/pyproject.toml ./
-# Dependencies first, against a stub package, so editing app code never rebuilds the (huge) torch layer.
-RUN mkdir app && touch app/__init__.py \
-    && pip install --extra-index-url https://download.pytorch.org/whl/cpu . \
-    && pip uninstall -y stacklight && rm -rf app build *.egg-info
+COPY backend/pyproject.toml backend/requirements.lock ./
+# Dependencies first, so editing app code never rebuilds the (huge) torch layer. Exact versions, checked by
+# hash: a rebuild installs what was tested, not whatever was published since. Update with `make lock`.
+RUN pip install --require-hashes -r requirements.lock
 COPY backend/app ./app
 # Cheap: the app is imported from /srv/app (the working directory); migrations ship as package data.
 RUN pip install --no-deps .

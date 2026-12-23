@@ -75,6 +75,10 @@
 
 /* ---------- Approval queue ---------- */
 .q-error { margin: 10px 16px 0; padding: 8px 12px; border-radius: var(--radius-sm); border: 1px solid var(--danger-border); background: var(--danger-bg); color: var(--danger-text); font-size: var(--fs-xs); font-weight: 600; }
+.draft-check { margin-top: 10px; font-size: var(--fs-xs); color: var(--text-2); overflow-wrap: anywhere; }
+.draft-check.is-warn { padding: 8px 12px; border-left: 4px solid var(--marker); background: var(--surface); color: var(--text); }
+.draft-check.is-warn b { display: flex; align-items: flex-start; gap: 6px; }
+.draft-check ul { margin: 6px 0 0; padding-left: 18px; }
 .q-sub { overflow-wrap: anywhere; }
 .q-title { overflow-wrap: anywhere; }
 .q-scope .badge { margin-left: 2px; }

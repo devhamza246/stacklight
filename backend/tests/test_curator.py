@@ -372,3 +372,27 @@ async def test_too_long_replace_not_proposed(monkeypatch):
     assert len(body) > 500
     Stub(monkeypatch, conflict=refund_conflict(quote_a=body))
     _only_human_choice(await curate("all", today=TODAY))
+
+
+async def test_a_blip_retries_one_call_and_keeps_earlier_findings(monkeypatch):
+    monkeypatch.setenv("GRAPH_RETRY_INTERVAL_S", "0")
+    get_settings.cache_clear()
+    s = Stub(monkeypatch, conflict=refund_conflict(), stale=legacy_stale())
+    clean = await curate("all", today=TODAY)
+    total = len(s.calls)
+    with psycopg.connect(DB, autocommit=True) as c:
+        c.execute("truncate approvals cascade")
+
+    s = Stub(monkeypatch, conflict=refund_conflict(), stale=legacy_stale())
+    inner, n = client.complete, [0]
+
+    async def flaky(*a, **k):
+        n[0] += 1
+        if n[0] == total:  # the last call of the audit fails once
+            raise client.LLMUnavailable("blip")
+        return await inner(*a, **k)
+
+    monkeypatch.setattr(client, "complete", flaky)
+    again = await curate("all", today=TODAY)
+    assert [f.summary for f in again] == [f.summary for f in clean] and len(clean) == 2
+    assert n[0] == total + 1  # one extra call, not a second audit

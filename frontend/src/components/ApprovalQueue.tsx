@@ -29,6 +29,9 @@ function receiptText(r: Receipt, docs: ReturnType<typeof useDocs>): { head: stri
   const p = kbPayload(r.approval);
   const file = p ? basename(docLabel(docs, p.document_id).source) : null;
   const was = r.alreadyDecided ? " (it was already decided)" : "";
+  if (r.approval.status === "failed") {
+    return { head: "Couldn’t apply this change. Nothing was changed.", sub: "The document has changed since it was proposed, so the proposal is closed. Run the audit again for an up-to-date fix." };
+  }
   if (!r.approved) return { head: `Rejected${was}. Nothing was changed.`, sub: "The proposal is closed and the audit entry is saved." };
   if (r.approval.kind === "reply") return { head: `Approved${was}. Reply recorded as sent.`, sub: "Simulated send: nothing left the system. Audit entry saved." };
   if (p?.change.type === "replace_text") return { head: `Approved${was}. ${file} was updated.`, sub: "1 edit applied, audit entry saved. New questions use the new wording." };
@@ -69,7 +72,7 @@ export function ApprovalQueue({ approvals, newIds, needsHuman, onOpenSource, onA
           const t = receiptText(r, docs);
           return (
             <div key={`r${r.approval.id}`} className="receipt" role="status">
-              <Icon name="check" />
+              <Icon name={r.approval.status === "failed" ? "warn" : "check"} />
               <div><b>{t.head}</b><span>{t.sub}</span></div>
             </div>
           );

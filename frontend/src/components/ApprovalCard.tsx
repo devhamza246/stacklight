@@ -77,6 +77,20 @@ function KbChangeCard({ a, p, docs, ui, isNew, onDecide }: { a: Approval; p: KbC
   );
 }
 
+/** What the fact-checker found, so a reviewer never approves an unsupported claim unknowingly. */
+function ClaimCheck({ p }: { p: ReplyPayload }) {
+  const total = p.claims_total ?? 0;
+  const bad = p.unsupported_claims ?? [];
+  if (total === 0) return null;
+  if (bad.length === 0) return <p className="draft-check">Fact-checked: all {total} claims are supported by the sources.</p>;
+  return (
+    <div className="draft-check is-warn" role="note">
+      <b><Icon name="warn" />{total - (p.claims_supported ?? total - bad.length)} of {total} claims are not supported by the sources. Check before you approve:</b>
+      <ul>{bad.map((c, i) => <li key={i}>{c}</li>)}</ul>
+    </div>
+  );
+}
+
 function ReplyCard({ a, p, ui, isNew, onDecide, onOpenSource }: { a: Approval; p: ReplyPayload } & Omit<Props, "approval" | "docs">) {
   const id = `ap-${a.id}`;
   const act = (approve: boolean) => () => onDecide(a.id, approve);
@@ -103,6 +117,7 @@ function ReplyCard({ a, p, ui, isNew, onDecide, onOpenSource }: { a: Approval; p
             ))}
           </p>
         )}
+        <ClaimCheck p={p} />
         <p className="sim"><Icon name="plane" />Simulated send. Nothing leaves the system.</p>
       </div>
     </QueueCard>

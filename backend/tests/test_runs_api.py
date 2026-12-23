@@ -347,7 +347,50 @@ async def test_curate_outage_keeps_proposals_and_reports_them(client, mgr, llm, 
     rec = (await client.get(f"/api/runs/{rid}")).json()
     assert rec["status"] == "failed"
     assert rec["result"]["partial"] is True and len(rec["result"]["approval_ids"]) >= 1
-    assert (await events(client, rid))[-1][2]["code"] == "llm_unavailable"
+    evs = await events(client, rid)
+    assert evs[-1][2]["code"] == "llm_unavailable"
+    assert [d["approval_id"] for _, e, d in evs if e == "approval_proposed"] == rec["result"]["approval_ids"]
+
+
+async def test_audit_stopped_by_the_time_limit_reports_what_it_queued(client, mgr, llm, monkeypatch):
+    from app.config import get_settings
+    monkeypatch.setenv("RUN_TIMEOUT_S", "0.5")
+    get_settings.cache_clear()
+
+    async def slow(scope, document_id=None, *, today=None):
+        slow.id = await propose("kb_change", {"document_id": 1, "change": {"type": "archive"},
+                                              "finding_summary": "[k] x", "source_document_ids": [1]})
+        await asyncio.sleep(30)
+
+    monkeypatch.setattr(orchestrator, "curate", slow)
+    rid = (await client.post("/api/curate")).json()["run_id"]
+    await mgr.wait(rid)
+    evs = await events(client, rid)
+    assert evs[-1][2]["code"] == "timeout"
+    assert slow.id in [d["approval_id"] for _, e, d in evs if e == "approval_proposed"]
+    assert slow.id in (await run_store.get(rid))["result"]["approval_ids"]
+
+
+async def test_one_client_cannot_take_every_slot(client, mgr, llm, gated):
+    ids = [await mgr.start("q", "ask", "support", client="a") for _ in range(3)]
+    with pytest.raises(runs.Busy) as e:
+        await mgr.start("q", "ask", "support", client="a")
+    assert e.value.kind == "rate_limited"
+    ids.append(await mgr.start("q", "ask", "support", client="b"))  # others are not affected
+    gated.set()
+    for i in ids:
+        await mgr.wait(i)
+    assert mgr._by_client == {} and mgr.pending == 0
+
+
+async def test_draft_subject_reaches_the_event(client, mgr, llm, monkeypatch):
+    async def fake_draft(ticket, tone):
+        return Draft("Body", [Citation(1, QUOTE)], False, [], 9, subject="Your refund")
+
+    monkeypatch.setattr(orchestrator, "draft", fake_draft)
+    rid = (await client.post("/api/draft", json={"ticket_text": "late"})).json()["run_id"]
+    await mgr.wait(rid)
+    assert next(d for _, e, d in await events(client, rid) if e == "draft")["subject"] == "Your refund"
 
 
 async def test_draft_endpoint_streams_draft_and_proposal(client, mgr, llm, monkeypatch):
@@ -484,6 +527,7 @@ def gated(monkeypatch):
 
 
 async def test_429_when_pending_cap_reached_and_race(client, mgr, llm, gated, monkeypatch):
+    monkeypatch.setenv("MAX_RUNS_PER_CLIENT", "100")  # all requests here share one address
     monkeypatch.setenv("MAX_PENDING_RUNS", "6")
     from app.config import get_settings
     get_settings.cache_clear()
@@ -519,6 +563,7 @@ async def test_timeout_ends_run_with_timeout_code_and_frees_slot(client, mgr, ll
     rid = await start(client, mgr)
     evs = await events(client, rid)
     assert evs[-1][1] == "failed" and evs[-1][2]["code"] == "timeout"
+    assert (await client.get(f"/api/runs/{rid}")).json()["result"] is None  # not an audit
     assert (await client.get(f"/api/runs/{rid}")).json()["status"] == "failed"
     assert (await client.get(f"/api/runs/{rid}/trace")).status_code == 200  # spans kept
     assert mgr._pending == 0 and not mgr._sem.locked()

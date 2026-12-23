@@ -1,12 +1,13 @@
 """Run endpoints: start a run, stream its events (SSE), read its record."""
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Header, HTTPException
+from fastapi import APIRouter, Header, HTTPException, Request
 from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import AliasChoices, BaseModel, ConfigDict, Field, StringConstraints
 
 from app.api import run_store, runs
 from app.safety import spendcap
+from app.safety.ratelimit import client_key
 
 router = APIRouter()
 
@@ -34,30 +35,31 @@ def _manager() -> runs.RunManager:
     return m
 
 
-async def _start(message: str, mode: str, tone: str):
+async def _start(request: Request, message: str, mode: str, tone: str):
     if (refusal := await spendcap.run_admission()) is not None:
         return refusal  # demo paused or resetting; nothing awaits between this and start()
     try:
-        return {"run_id": await _manager().start(message, mode, tone)}
+        return {"run_id": await _manager().start(
+            message, mode, tone, client=client_key(request.scope))}
     except runs.Busy as e:
         return JSONResponse(
-            {"error": "busy", "retry_after_s": e.retry_after_s}, status_code=429,
+            {"error": e.kind, "retry_after_s": e.retry_after_s}, status_code=429,
             headers={"Retry-After": str(e.retry_after_s)})
 
 
 @router.post("/api/chat", status_code=202)
-async def chat(body: ChatRequest):
-    return await _start(body.message, body.mode, body.tone)
+async def chat(body: ChatRequest, request: Request):
+    return await _start(request, body.message, body.mode, body.tone)
 
 
 @router.post("/api/curate", status_code=202)
-async def curate():
-    return await _start("Audit the knowledge base", "curate", "support")
+async def curate(request: Request):
+    return await _start(request, "Audit the knowledge base", "curate", "support")
 
 
 @router.post("/api/draft", status_code=202)
-async def draft(body: DraftRequest):
-    return await _start(body.ticket_text, "draft", body.tone)
+async def draft(body: DraftRequest, request: Request):
+    return await _start(request, body.ticket_text, "draft", body.tone)
 
 
 @router.get("/api/runs/{run_id}")

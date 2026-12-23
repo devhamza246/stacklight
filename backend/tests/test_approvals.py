@@ -216,13 +216,15 @@ async def test_replace_text_reingests(pool):
     assert q("select status from documents where id=%s", did)[0][0] == "active"
 
 
-async def test_replace_text_missing_text_fails_and_stays_pending(pool):
+async def test_replace_text_missing_text_fails_and_is_closed(pool):
     did = seed_doc()
     bad = {"type": "replace_text", "find": "nonexistent phrase", "replace": "x"}
     aid = await propose("kb_change", kb_payload(did, bad))
     with pytest.raises(service.ApplyFailed):
         await decide(aid, True)
-    assert q("select status, applied_at from approvals where id=%s", aid) == [("pending", None)]
+    assert q("select status, applied_at from approvals where id=%s", aid) == [("failed", None)]
+    with pytest.raises(AlreadyDecided):
+        await decide(aid, True)
 
 
 async def test_ambiguous_find_fails_apply(pool):
@@ -230,7 +232,7 @@ async def test_ambiguous_find_fails_apply(pool):
     aid = await propose("kb_change", kb_payload(did, REPLACE))
     with pytest.raises(service.ApplyFailed, match="2 times"):
         await decide(aid, True)
-    assert q("select status from approvals where id=%s", aid) == [("pending",)]
+    assert q("select status from approvals where id=%s", aid) == [("failed",)]
     assert "monthly" in q("select text from chunks where document_id=%s", did)[0][0]
 
 
@@ -572,14 +574,77 @@ async def test_api_404_and_bad_body(client, pool):
     assert (await client.post(f"/api/approvals/{aid}/decision", json={})).status_code == 422
 
 
-async def test_api_apply_failure_is_422_and_stays_pending(client, pool):
+async def test_api_apply_failure_is_422_and_leaves_the_queue(client, pool):
     did = seed_doc()
     aid = await propose(
         "kb_change", kb_payload(did, {"type": "replace_text", "find": "zzz", "replace": "y"})
     )
     r = await client.post(f"/api/approvals/{aid}/decision", json={"approve": True})
     assert r.status_code == 422
-    assert q("select status from approvals where id=%s", aid)[0][0] == "pending"
+    assert q("select status from approvals where id=%s", aid)[0][0] == "failed"
+    assert (await client.get("/api/approvals?status=pending")).json() == []
+    [failed] = (await client.get("/api/approvals?status=failed")).json()
+    assert "not found" in failed["result"]["error"] and failed["applied_at"] is None
+
+
+async def test_api_list_pages_backwards(client, pool):
+    ids = [await propose("reply", REPLY) for _ in range(5)]
+    first = [x["id"] for x in (await client.get("/api/approvals?limit=2")).json()]
+    second = [x["id"] for x in (await client.get(f"/api/approvals?limit=2&before_id={first[-1]}")).json()]
+    assert first == ids[:2:-1] and second == ids[2:0:-1]
+    assert (await client.get("/api/approvals?limit=1000")).status_code == 422
+
+
+@pytest.mark.parametrize("change", [REPLACE, {"type": "archive"}])
+async def test_change_to_an_archived_document_is_refused(pool, change):
+    did = seed_doc()
+    with psycopg.connect(DB) as c:
+        c.execute("update documents set status='archived' where id=%s", (did,))
+    aid = await propose("kb_change", kb_payload(did, change))
+    with pytest.raises(service.ApplyFailed, match="already archived"):
+        await decide(aid, True)
+    assert "monthly" in q("select body from documents where id=%s", did)[0][0]
+
+
+async def test_document_cannot_supersede_itself(pool):
+    did = seed_doc()
+    aid = await propose("kb_change", kb_payload(did, {"type": "supersede", "superseded_by_document_id": did}))
+    with pytest.raises(service.ApplyFailed, match="itself"):
+        await decide(aid, True)
+    assert q("select status from documents where id=%s", did)[0][0] == "active"
+
+
+async def test_embedding_does_not_hold_a_connection(pool, monkeypatch):
+    did = seed_doc()
+    aid = await propose("kb_change", kb_payload(did, REPLACE))
+    free = []
+
+    async def embed(texts):
+        free.append(pool.get_stats()["pool_available"] == pool.get_stats()["pool_size"])
+        return [_fake_vec(t) for t in texts]
+
+    monkeypatch.setattr(pipeline, "embed", embed)
+    await decide(aid, True)
+    assert free == [True]
+
+
+async def test_edit_prepared_against_an_older_body_is_redone(pool, monkeypatch):
+    did = seed_doc()
+    aid = await propose("kb_change", kb_payload(did, REPLACE))
+    calls = []
+
+    async def embed(texts):
+        if not calls:  # someone else edits the document while we embed
+            with psycopg.connect(DB) as c:
+                c.execute("update documents set body = body || E'\nExtra line.' where id=%s", (did,))
+        calls.append(texts)
+        return [_fake_vec(t) for t in texts]
+
+    monkeypatch.setattr(pipeline, "embed", embed)
+    await decide(aid, True)
+    body = q("select body from documents where id=%s", did)[0][0]
+    assert "weekly" in body and "Extra line." in body and len(calls) == 2
+    assert "Extra line." in q("select text from chunks where document_id=%s", did)[0][0]
 
 
 def test_langgraph_allowance_is_narrow():

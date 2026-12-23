@@ -1,6 +1,6 @@
 from typing import Literal
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Query
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
@@ -17,9 +17,12 @@ class Decision(BaseModel):
 
 @router.get("/api/approvals")
 async def list_approvals(
-    status: Literal["pending", "approved", "rejected", "all"] = "all",
+    status: Literal["pending", "approved", "rejected", "failed", "all"] = "all",
+    limit: int = Query(default=100, ge=1, le=200),
+    before_id: int | None = Query(default=None, ge=1, le=2**63 - 1),
 ) -> list[dict]:
-    return [a.to_dict() for a in await service.list_approvals(status)]
+    """Newest first. Next page: pass the last id received as `before_id`."""
+    return [a.to_dict() for a in await service.list_approvals(status, limit, before_id)]
 
 
 @router.post("/api/approvals/{approval_id}/decision")

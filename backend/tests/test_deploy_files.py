@@ -37,3 +37,31 @@ def test_ci_pushes_only_scanned_image_from_main():
     assert "ghcr.io/devhamza246/stacklight-app:${{ github.sha }}" in ci
     assert ci.index("Gate ") < ci.index("Push ")
     assert "refs/heads/main" in ci[ci.index("Push "):]
+
+
+def test_dependencies_are_locked_with_hashes():
+    import re
+    import tomllib
+
+    backend = ROOT / "backend"
+    lock = (backend / "requirements.lock").read_text()
+    pinned = set(re.findall(r"^([a-z0-9._-]+)(?:\[[^\]]*\])?==", lock, re.M))
+    for dep in tomllib.loads((backend / "pyproject.toml").read_text())["project"]["dependencies"]:
+        assert re.match(r"[A-Za-z0-9._-]+", dep)[0].lower() in pinned, f"{dep}: run `make lock`"
+    assert "--require-hashes -r requirements.lock" in (backend / "Dockerfile").read_text()
+
+
+def test_ci_actions_are_pinned_by_commit_and_image_waits_for_tests():
+    import re
+
+    text = (ROOT / ".github/workflows/ci.yml").read_text()
+    uses = re.findall(r"uses: \S+@(\S+)", text)
+    assert uses and all(re.fullmatch(r"[0-9a-f]{40}", ref) for ref in uses)
+    assert yaml.safe_load(text)["jobs"]["image"]["needs"] == ["backend", "frontend", "e2e"]
+
+
+def test_idle_batch_services_are_opt_in_and_logs_are_bounded():
+    s = compose()["services"]
+    assert s["worker"]["profiles"] == s["redis"]["profiles"] == ["batch"]
+    assert "redis" not in s["app"]["depends_on"]
+    assert all(svc["logging"]["options"]["max-size"] == "10m" for svc in s.values())

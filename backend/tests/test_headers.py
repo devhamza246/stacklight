@@ -64,3 +64,26 @@ async def test_real_app_sends_headers_on_api_and_health(pool):
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://t") as c:
         r = await c.get("/health")
     assert all(r.headers[k] == v for k, v in EXPECTED.items())
+
+
+def test_csp_allows_exactly_the_built_pages_inline_script(tmp_path):
+    import base64
+    import hashlib
+
+    from app.api.static import content_security_policy
+
+    (tmp_path / "index.html").write_text(
+        '<script>\n theme()\n</script><script type="module" src="/assets/a.js"></script>')
+    csp = content_security_policy(tmp_path)
+    digest = base64.b64encode(hashlib.sha256(b"\n theme()\n").digest()).decode()
+    assert f"script-src 'self' 'sha256-{digest}';" in csp
+    assert "unsafe" not in csp and "frame-ancestors 'none'" in csp
+
+
+async def test_api_docs_are_not_public():
+    from app.api.main import app
+
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://t") as c:
+        for path in ("/docs", "/redoc", "/openapi.json"):
+            assert (await c.get(path)).status_code == 404
+        assert "script-src 'self'" in (await c.get("/health")).headers["content-security-policy"]

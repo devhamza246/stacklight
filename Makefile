@@ -5,7 +5,7 @@ NODE_IMG = node:22-slim
 NODE_RUN = docker run --rm --user $$(id -u):$$(id -g) -e HOME=/tmp -e npm_config_cache=/app/.npm-cache \
 	-v "$(CURDIR)/frontend":/app -w /app $(NODE_IMG)
 
-.PHONY: up down dev-db test seed eval eval-retrieval web-lock web-install web-test web-typecheck web-build web-dev e2e e2e-screens
+.PHONY: up down dev-db lock test seed eval eval-retrieval web-lock web-install web-test web-typecheck web-build web-dev e2e e2e-screens
 # Regenerate package-lock.json after editing package.json (exact versions are pinned there).
 web-lock:
 	$(NODE_RUN) npm install --package-lock-only
@@ -34,6 +34,11 @@ down:
 	docker compose down
 dev-db:
 	$(COMPOSE_DEV) up -d --wait postgres redis
+# Re-resolve the pinned Python dependencies (newest versions pyproject.toml allows). Needs uv (https://docs.astral.sh/uv/).
+LOCK = uv pip compile pyproject.toml --upgrade --python-version 3.12 --python-platform x86_64-manylinux_2_28 --generate-hashes \
+	--extra-index-url https://download.pytorch.org/whl/cpu --index-strategy unsafe-best-match --emit-index-url -q
+lock:
+	cd backend && $(LOCK) -o requirements.lock && $(LOCK) --extra dev --extra e2e -c requirements.lock -o requirements-dev.lock
 test: dev-db
 	cd backend && .venv/bin/pytest -v
 seed: dev-db

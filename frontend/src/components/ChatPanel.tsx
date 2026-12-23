@@ -106,7 +106,11 @@ export function ChatPanel(p: Props) {
 
   const totals = run.totals ? { cost: run.totals.cost_usd, latencyMs: run.totals.latency_ms, known: run.totals.cost_known } : null;
   const failedFooter = totals ? `${formatCost(totals.cost, totals.known)} · ${formatLatency(totals.latencyMs)}` : undefined;
-  const failedNotice: Notice | null = run.failed ? { kind: "failed", code: run.failed.code } : notice?.kind === "failed" ? notice : null;
+  const failedNotice: Notice | null = run.failed ? {
+    kind: "failed", code: run.failed.code,
+    detail: run.proposed.length > 0
+      ? `The audit stopped early, so it may have missed some pages. The ${run.proposed.length === 1 ? "fix" : `${run.proposed.length} fixes`} it had already found ${run.proposed.length === 1 ? "is" : "are"} in the approval queue.` : undefined,
+  } : notice?.kind === "failed" ? notice : null;
 
   let body = null;
   if (run.phase === "failed" || failedNotice) {
