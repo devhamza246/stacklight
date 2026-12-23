@@ -63,13 +63,14 @@ flowchart LR
   R --> PG[("Postgres + pgvector<br/>documents, chunks, spans,<br/>approvals, audit")]
   G -- "apply after approval" --> PG
   API -. "spans (OpenTelemetry)" .-> PG
-  W["Celery worker<br/>(optional batch ingestion, idle by default)"] --> PG
+  W["Celery worker<br/>(optional batch ingestion, off by default)"] --> PG
   W <--> RD[("Redis")]
   A & F & C & D -. "LiteLLM" .-> LLM["Any LLM provider<br/>(config: LLM_MODEL)"]
 ```
 
-Four containers: `app` (API + the built React UI), `worker`, `postgres`, `redis`. Measured about 1.0 GB of RAM in total
-after seeding and one warm query.
+Two containers by default: `app` (API + the built React UI) and `postgres`, measured at about 770 MiB of RAM together after
+seeding and one warm query. The Celery `worker` and its `redis` only start with `docker compose --profile batch up -d`;
+nothing in the app needs them.
 
 ## Evidence
 
@@ -159,13 +160,15 @@ Because anyone can click Approve on an open instance:
 - **Send is simulated.** An approved reply is logged to the audit trail; nothing leaves the system.
 - **The knowledge base resets on a schedule** (every 6 hours by default): the shipped corpus is restored and approvals, audit rows and run records are cleared.
 - **Per-IP rate limits** (`RATE_LIMIT_PER_MIN`) on chat, audit, draft and approval decisions, and a cap on concurrent streams per IP; the number of queued runs is also bounded.
+- **Per-visitor run limit** (`MAX_RUNS_PER_CLIENT`): one visitor can only hold a few queued or running runs, so nobody can fill the queue alone. Reads of `/api/*` have their own, higher limit (`READ_LIMIT_PER_MIN`).
+- **Secrets and personal data are redacted before anything is stored**, and a run's working state is deleted when the run ends.
 - **Daily spend cap** (`DAILY_SPEND_CAP_USD`): when reached, the demo switches to a "demo paused" notice until the next UTC midnight.
 - **Cost is shown per run** and today's spend against the cap is in the header.
 - Approval records are still stored, to show the gate working.
 - **Drafts are public.** `GET /api/approvals` shows every visitor's (redacted) draft ticket text to everyone until the next reset; the draft box says so.
 - Approval decisions are refused (HTTP 503 "resetting") while a scheduled reset is running.
 
-Public deployment through a Cloudflare Tunnel is written up in [docs/deploy.md](docs/deploy.md); it has not been executed.
+Public deployment through a Cloudflare Tunnel is written up in [docs/deploy.md](docs/deploy.md).
 
 ## Design decisions and trade-offs
 
@@ -183,18 +186,18 @@ Public deployment through a Cloudflare Tunnel is written up in [docs/deploy.md](
 - The Curator, Drafter and answer path were exercised against deterministic stub models in tests and in the browser. Only the answer path (Answerer and Fact-checker) has been measured against a live model (the table above); the Curator and Drafter have **not**. Expect to tune prompts and the 0.7 threshold once you measure.
 - Single API worker; no authentication or multi-tenancy by design; the "send" is simulated.
 - The corpus is synthetic (plus unmodified Commander.js docs, MIT, see `corpus/LICENSES.md`); keyword search is English only.
-- Python and Node dependencies are lower-bounded (no lock or constraints file for the backend) and the Docker base images are not pinned by digest, so a fresh build can pick up newer versions.
-- The Curator's stale cutoff is computed from today's date; the corpus pages are dated 2026-02 to 2026-06, so the single stale finding will change as time passes.
+- Python and Node dependencies are locked (`backend/requirements.lock` with hashes, `frontend/package-lock.json`), but the Docker base images are not pinned by digest.
+- The Curator's stale cutoff is computed from today's date, so its stale findings on the fixed-date corpus will change as time passes.
 - The Curator only reports conflicts it finds among the top candidate pairs per audit (capped), and a rejected finding can be proposed again on the next audit.
 
 ## What was verified, and how
 
-- Backend unit and integration tests against a real Postgres + pgvector: 350 pass (13 slow model tests and the browser tests are deselected by default).
-- Frontend: TypeScript typecheck and component tests (Vitest): 79 tests in 11 files pass, typecheck clean.
+- Backend unit and integration tests against a real Postgres + pgvector: 385 pass (13 slow model tests and the browser tests are deselected by default).
+- Frontend: TypeScript typecheck and component tests (Vitest): 103 tests pass, typecheck clean.
 - Browser end-to-end (Playwright, real app and real database, deterministic stubbed model): 7 pass (4 screenshot-capture tests only run with `make e2e-screens`), including the 30-second demo script and light/dark, desktop/phone screenshots.
-- Cold start from a clean clone with `docker compose up`: four containers healthy, 81 documents seeded automatically in about 1.5 minutes, about 1 GB RAM, no re-seed or model re-download on restart.
-- CI is defined in `.github/workflows/ci.yml` but **has not run yet**.
-- Not verified: behaviour with a live model (answer quality, cost, latency), and the public deployment.
+- Cold start from a clean clone with `docker compose up`: all containers healthy, 81 documents seeded automatically in about 1.5 minutes, about 1 GB RAM, no re-seed or model re-download on restart.
+- CI (`.github/workflows/ci.yml`) runs all three suites on every pull request, then builds and scans the image. Only a commit that passed is published.
+- Not verified: the Curator and Drafter against a live model.
 
 ## Repo map
 
@@ -221,11 +224,12 @@ make web-test       # frontend tests (Node runs in Docker only)
 make web-typecheck  # TypeScript check
 make e2e            # builds the UI, runs the browser tests against the real app with a stubbed model
 make e2e-screens    # same, and rewrites docs/ui/screens/*.png
+make lock           # refresh the pinned Python dependencies (needs uv)
 make seed           # load the corpus into the dev database
 make eval-retrieval # retrieval-only eval (no key)    |  make eval   # full eval (key + LLM_MODEL)
 ```
 
-Backend: Python 3.12+ in `backend/.venv` (`pip install -e "backend[dev,e2e]"`; CPU torch from the PyTorch extra index).
+Backend: Python 3.12+ in `backend/.venv` (`pip install --require-hashes -r backend/requirements-dev.lock`, then `pip install --no-deps -e backend`).
 
 Demo recording plan: [docs/demo-script.md](docs/demo-script.md). UI design notes and known
 deviations from the mockups: [docs/design/README.md](docs/design/README.md).

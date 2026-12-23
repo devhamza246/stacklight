@@ -33,7 +33,7 @@ class FakeManager:
         self.pending = pending
         self.started: list[str] = []
 
-    async def start(self, message, mode, tone):
+    async def start(self, message, mode, tone, *, client=None):
         self.started.append(message)
         return f"run{len(self.started)}"
 
@@ -461,3 +461,31 @@ async def test_llm_calls_cut_short_are_charged_the_flat_cost(env, monkeypatch, h
                     expect=llm_client.LLMUnavailable if how == "timeout" else TimeoutError)
     s = await spendcap.current()
     assert s.usd == pytest.approx(before + get_settings().unknown_cost_per_run_usd)
+
+
+# ---- who a limit is counted against ----
+@pytest.mark.parametrize("a, b, same", [
+    ("2001:db8:1:2::1", "2001:db8:1:2:ffff::9", True),  # one subscriber's /64
+    ("2001:db8:1:2::1", "2001:db8:1:3::1", False),
+    ("203.0.113.7", "::ffff:203.0.113.7", True),
+    ("203.0.113.7", "203.0.113.8", False),
+])
+def test_client_key_groups_an_ipv6_network(env_trusted, a, b, same):
+    from app.safety.ratelimit import client_key
+
+    key = [client_key({"headers": [(b"cf-connecting-ip", ip.encode())]}) for ip in (a, b)]
+    assert (key[0] == key[1]) is same
+
+
+@pytest.fixture
+def env_trusted(monkeypatch):
+    cfg(monkeypatch, trust_proxy_headers="true")
+    yield
+    get_settings.cache_clear()
+
+
+async def test_reads_have_their_own_generous_limit(client, env, monkeypatch):
+    cfg(monkeypatch, read_limit_per_min=2, rate_limit_per_min=1)
+    assert [(await client.get("/api/approvals")).status_code for _ in range(3)] == [200, 200, 429]
+    assert (await chat(client)).status_code == 202  # separate budget
+    assert (await client.get("/health")).status_code == 200

@@ -3,8 +3,8 @@
 Pure ASGI on purpose: BaseHTTPMiddleware buffers/wraps the body iterator and would break SSE
 streaming. Only the response start message is touched; body chunks pass straight through.
 
-No Content-Security-Policy: the built page carries an inline theme script, and a CSP that
-allowed it would need a per-build hash. Cache-Control is left to the routes.
+The Content-Security-Policy is passed in: it carries a hash of the built page's inline theme
+script (see app.api.static). Cache-Control is left to the routes.
 """
 HEADERS = (
     (b"x-content-type-options", b"nosniff"),
@@ -14,8 +14,9 @@ HEADERS = (
 
 
 class SecurityHeadersMiddleware:
-    def __init__(self, app):
+    def __init__(self, app, csp: str | None = None):
         self.app = app
+        self.headers = (*HEADERS, *([(b"content-security-policy", csp.encode())] if csp else []))
 
     async def __call__(self, scope, receive, send):
         if scope["type"] != "http":
@@ -25,7 +26,7 @@ class SecurityHeadersMiddleware:
         async def send_with_headers(message):
             if message["type"] == "http.response.start":
                 present = {k.lower() for k, _ in message.get("headers", [])}
-                extra = [h for h in HEADERS if h[0] not in present]
+                extra = [h for h in self.headers if h[0] not in present]
                 message = {**message, "headers": [*message.get("headers", []), *extra]}
             await send(message)
 

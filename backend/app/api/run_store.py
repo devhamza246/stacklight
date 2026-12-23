@@ -60,10 +60,13 @@ async def get(run_id: str) -> dict | None:
             "result": r["result"], "error": r["error"]}
 
 
-async def proposed_since(run_id: str) -> list[int]:
-    """Pending knowledge-base fixes queued since this run started (used to report what a
-    curate run proposed before it failed). Read-only."""
+async def proposed_since(run_id: str) -> list[int] | None:
+    """Pending knowledge-base fixes queued since this run started (used to report what an audit
+    proposed before it failed). None if the run was not routed to an audit. Read-only."""
     async with (await _pool()).connection() as conn:
+        row = await (await conn.execute("select mode from runs where id=%s", (run_id,))).fetchone()
+        if row is None or row[0] != "curate":
+            return None
         cur = await conn.execute(
             "select a.id from approvals a, runs r where r.id=%s and a.kind='kb_change'"
             " and r.started_at is not null and a.created_at >= r.started_at order by a.id",

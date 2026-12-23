@@ -106,6 +106,7 @@ class Draft:
     cost_usd: float = 0.0
     latency_ms: int = 0
     cost_known: bool = True
+    subject: str | None = None
 
 
 def system_prompt(tone: Tone) -> str:
@@ -177,13 +178,18 @@ async def _run(ticket_text: str, tone: Tone) -> tuple[Draft]:
         "body": body,
         "citations": [{"chunk_id": c.chunk_id, "quote": c.quote} for c in citations],
         "tone": tone,
+        # The threshold lets some unsupported claims through: the reviewer must see them.
+        "claims_total": fc.claims_total,
+        "claims_supported": fc.claims_supported,
+        "unsupported_claims": [c[:300] for c in fc.unsupported_claims[:20]],
     }
     try:
         approval_id = await propose("reply", payload)
     except InvalidPayload:
         log.warning("drafter: reply proposal rejected as invalid; abstaining")
         return (_abstain(hits, cost, latency, known),)
-    return (Draft(body, citations, False, [], approval_id, cost, latency, known),)
+    return (Draft(body, citations, False, [], approval_id, cost, latency, known,
+                  subject or None),)
 
 
 async def draft(ticket_text: str, tone: Tone) -> Draft:

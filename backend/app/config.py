@@ -14,7 +14,10 @@ class Settings(BaseSettings):
     corpus_dir: str = str(Path(__file__).resolve().parents[2] / "corpus")
     # Seed the corpus in the background on first start (empty `documents` table).
     auto_seed: bool = True
+    # Swagger UI, ReDoc and /openapi.json. Off by default: the instance is public.
+    api_docs: bool = False
     database_url: str = "postgresql://stacklight:stacklight@127.0.0.1:15432/stacklight"
+    db_pool_max: int = 10
     redis_url: str = "redis://127.0.0.1:16379/0"
     llm_model: str = "claude-haiku-5-5"
     llm_timeout_s: float = 60
@@ -36,6 +39,10 @@ class Settings(BaseSettings):
     unknown_cost_per_run_usd: float = 0.02
     rate_limit_per_min: int = 20
     max_streams_per_ip: int = 4
+    # GET /api/* per client per minute (the UI polls gently; this only stops hammering).
+    read_limit_per_min: int = 240
+    # Queued + running runs one client may hold, so nobody can fill max_pending_runs alone.
+    max_runs_per_client: int = 3
     # Trust CF-Connecting-IP / X-Forwarded-For for the client IP. Only enable behind a proxy
     # that sets them (the Cloudflare tunnel deployment); otherwise they are spoofable.
     trust_proxy_headers: bool = False

@@ -1,3 +1,4 @@
+# Actions are pinned by commit: a tag can be moved to malicious code (trivy-action, March 2026).
 name: CI
 
 on:
@@ -10,7 +11,8 @@ permissions:
 
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  # Never on main: a cancelled run would leave that commit without a published image.
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
   backend:
@@ -39,17 +41,17 @@ jobs:
       REDIS_URL: redis://127.0.0.1:16379/0
       AUTO_SEED: "false"
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
           python-version: "3.12"
           cache: pip
-          cache-dependency-path: backend/pyproject.toml
+          cache-dependency-path: backend/requirements-dev.lock
       - name: Install backend (CPU-only torch)
         working-directory: backend
         run: |
-          python -m pip install --upgrade pip
-          pip install --extra-index-url https://download.pytorch.org/whl/cpu -e ".[dev]"
+          pip install --require-hashes -r requirements-dev.lock
+          pip install --no-deps -e .
       - name: "Test (default suite, no slow model tests or browser e2e)"
         working-directory: backend
         run: pytest -v
@@ -61,8 +63,8 @@ jobs:
       run:
         working-directory: frontend
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: "22"
           cache: npm
@@ -72,8 +74,53 @@ jobs:
       - run: npm test
       - run: npm run build
 
+  e2e:
+    name: Browser tests (stubbed model)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: stacklight
+          POSTGRES_PASSWORD: stacklight
+          POSTGRES_DB: stacklight
+        ports: ["15432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U stacklight -d stacklight"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      DATABASE_URL: postgresql://stacklight:stacklight@127.0.0.1:15432/stacklight
+      AUTO_SEED: "false"
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: backend/requirements-dev.lock
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Build the UI
+        working-directory: frontend
+        run: npm ci && npm run build
+      - name: Install backend and Chromium
+        working-directory: backend
+        run: |
+          pip install --require-hashes -r requirements-dev.lock
+          pip install --no-deps -e .
+          playwright install --with-deps chromium
+      - name: Browser tests
+        working-directory: backend
+        run: pytest -m e2e tests/e2e -v
+
   image:
     name: Image (build, Trivy)
+    # An image is only published for a commit whose tests passed.
+    needs: [backend, frontend, e2e]
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -81,7 +128,7 @@ jobs:
       # Only used to push the scanned image on main; PR runs never log in.
       packages: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       # Docker Hub rate-limits shared runner IPs (HTTP 429); pull base images via Google's mirror first.
       - name: Use Docker Hub mirror for base images
@@ -90,10 +137,10 @@ jobs:
           echo '{"registry-mirrors": ["https://mirror.gcr.io"]}' | sudo tee /etc/docker/daemon.json
           sudo systemctl restart docker
 
-      - uses: docker/setup-buildx-action@v3
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
 
       - name: Build app image
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
         with:
           context: .
           file: backend/Dockerfile
@@ -106,7 +153,7 @@ jobs:
       # HIGH findings are report-only (new base-image CVEs appear daily and would block unrelated deploys);
       # fixable CRITICAL findings fail the build.
       - name: Report app image (HIGH+CRITICAL, non-blocking)
-        uses: aquasecurity/trivy-action@v0.36.0
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           image-ref: stacklight-app:scan
           severity: HIGH,CRITICAL
@@ -115,7 +162,7 @@ jobs:
           exit-code: "0"
 
       - name: Gate app image (CRITICAL)
-        uses: aquasecurity/trivy-action@v0.36.0
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         env:
           TRIVY_SKIP_DB_UPDATE: "true"
           TRIVY_SKIP_JAVA_DB_UPDATE: "true"
@@ -128,7 +175,7 @@ jobs:
 
       - name: Log in to GHCR
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-        uses: docker/login-action@v3
+        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}

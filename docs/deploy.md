@@ -1,7 +1,6 @@
 # Deploying the public demo (Cloudflare Tunnel)
 
-> **These steps change the server's public exposure. The build did not perform them.** Nothing below has been
-> run; check the host facts in section 1 yourself immediately before you act.
+> **These steps change the server's public exposure.** Check the host facts in section 1 yourself immediately before you act.
 
 The app has **no authentication** by design. Everything that keeps a public instance safe is configuration:
 simulated send, scheduled KB reset, per-IP rate limits, a daily spend cap. Do the steps in order and do not skip
@@ -21,13 +20,13 @@ Docker network your existing Cloudflare tunnel container (`<existing-cloudflared
 `127.0.0.1`, which drives the choice in section 4.
 
 Names: deploy from a clone with its own compose project name (for example `~/stacklight-demo`, `-p stacklight-demo` on
-every command). The containers are then `stacklight-demo-app-1`, `-worker-1`, `-postgres-1`, `-redis-1`; check they do
+every command). The containers are then `stacklight-demo-app-1` and `-postgres-1` (plus `-worker-1` and `-redis-1` with `--profile batch`); check they do
 not clash with existing container names. The development database (`make dev-db`) uses a different project
 (`stacklight-dev`), so it never touches a deployment. Never point a public instance at a database the test suite uses:
 the tests truncate tables.
 
-Memory: the four containers measured about 1.0 GB in total after seeding and one warm query (app about 680 MiB,
-worker about 235 MiB, Postgres about 92 MiB, Redis about 4 MiB; limits 1 g, 1 g, 768 m, 192 m). Check that the host has that much memory free.
+Memory: app about 680 MiB and Postgres about 92 MiB after seeding and one warm query (limits 1 g and 768 m). The
+optional batch worker adds about 235 MiB and Redis about 4 MiB (limits 1 g and 192 m). Check that the host has that much memory free.
 
 ## 2. Configure `.env`
 
@@ -52,7 +51,7 @@ Use a key created for this demo only, with a spend limit set at the provider as 
 checks when a run starts, so a run begun just under the cap can overshoot slightly, and several concurrent runs can
 start together. Defaults if you leave a value out: the compose file uses `$5` and `30/min`; the code default is
 `$2` and `20/min`. Pick explicit values. Other operational settings (`MAX_STREAMS_PER_IP`, `MAX_PENDING_RUNS`,
-`MAX_CONCURRENT_RUNS`, `RUN_TIMEOUT_S`, `UNKNOWN_COST_PER_RUN_USD`, `AUTO_SEED`) are documented in `.env.example`.
+`MAX_CONCURRENT_RUNS`, `MAX_RUNS_PER_CLIENT`, `READ_LIMIT_PER_MIN`, `LLM_MAX_OUTPUT_TOKENS`, `RUN_TIMEOUT_S`, `UNKNOWN_COST_PER_RUN_USD`, `AUTO_SEED`) are documented in `.env.example`.
 
 Also set, behind the tunnel: `TRUST_PROXY_HEADERS=true` (add it to `.env`; compose passes it to the app).
 
@@ -162,7 +161,7 @@ limited together, `TRUST_PROXY_HEADERS` is not taking effect. Restore the real v
 
 | Need | Command |
 |---|---|
-| Logs | `docker compose -p stacklight-demo logs -f app worker` |
+| Logs | `docker compose -p stacklight-demo logs -f app` (each container keeps at most 3 x 10 MB) |
 | Health and spend | `curl -s http://127.0.0.1:8780/api/status` (`status`, `spend_today_usd`, `cap_usd`, `kb_ready`, `pending_runs`) |
 | Container state / memory | `docker compose -p stacklight-demo ps`, `docker stats --no-stream` |
 | Manual reset of the demo KB | `docker compose -p stacklight-demo exec app python -m app.cli reset-demo` (see warning below) |
@@ -198,5 +197,5 @@ Revoke or rotate the provider key if it may have leaked. Nothing else on the hos
 
 The demo lives on a self-hosted machine: it is down when that machine, its network or the tunnel is down, and a
 cold restart takes about a minute to be ready (longer on first start). If the link will sit in proposals for weeks,
-consider a small VPS (2 vCPU / 2 to 4 GB RAM) running the same compose file behind the same kind of tunnel. The 1.0 GB
+consider a small VPS (2 vCPU / 2 to 4 GB RAM) running the same compose file behind the same kind of tunnel. The
 measured footprint fits comfortably.

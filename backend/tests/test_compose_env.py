@@ -31,6 +31,7 @@ def test_compose_defaults_match_settings_defaults_for_operational_vars():
     compose = yaml.safe_load((ROOT / "docker-compose.yml").read_text())["x-backend-env"]
     d = {k: f.default for k, f in Settings.model_fields.items()}  # not the test env's overrides
     for name in ("MAX_STREAMS_PER_IP", "MAX_PENDING_RUNS", "MAX_CONCURRENT_RUNS", "RUN_TIMEOUT_S",
+                 "MAX_RUNS_PER_CLIENT", "READ_LIMIT_PER_MIN", "LLM_MAX_OUTPUT_TOKENS",
                  "UNKNOWN_COST_PER_RUN_USD", "DEMO_RESET_INTERVAL_H", "DEMO_RESET_RETRY_S"):
         default = re.search(r":-([^}]*)\}", compose[name]).group(1)
         assert float(default) == float(d[name.lower()]), name

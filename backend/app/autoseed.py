@@ -15,6 +15,7 @@ worker never seeds. Failures are logged and never crash the app.
 """
 import asyncio
 import logging
+from functools import lru_cache
 from pathlib import Path
 
 from app.config import get_settings
@@ -36,15 +37,21 @@ def seed_error() -> str | None:
     return _error
 
 
-def expected_sources() -> list[str]:
-    """Stored source names of every corpus file; [] when auto-seeding is off or no corpus."""
+@lru_cache(maxsize=8)
+def _corpus_sources(root: Path) -> tuple[str, ...]:
+    """Cached: the corpus ships with the code, and every /api/status request asks for it."""
     from app.cli import corpus_files, source_name  # lazy: cli imports ingestion
 
+    return tuple(source_name(p, root) for p in corpus_files(root))
+
+
+def expected_sources() -> list[str]:
+    """Stored source names of every corpus file; [] when auto-seeding is off or no corpus."""
     s = get_settings()
     root = Path(s.corpus_dir)
     if not s.auto_seed or not root.is_dir():
         return []
-    return [source_name(p, root) for p in corpus_files(root)]
+    return list(_corpus_sources(root))
 
 
 async def _present(sources: list[str]) -> int:

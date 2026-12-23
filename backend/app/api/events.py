@@ -7,7 +7,8 @@ Order of a normal ask run:
     route, span*, retrieved, (verified, token+, citation+ | abstain), totals, done
 A curate run emits `finding*` (and `approval_proposed` per queued fix); a draft run emits
 `draft` + `approval_proposed`, or `abstain`. A failed run ends with `totals` (cost so far, when
-spans were recorded) then `failed`; `done` and `failed` are mutually exclusive terminal events.
+spans were recorded) then `failed`; an audit stopped early first emits
+`approval_proposed` for each fix it had already queued. `done` and `failed` are mutually exclusive terminal events.
 `span` events are interleaved wherever agents start or finish work.
 
 `verified` ({faithfulness, claims_supported, claims_total}) is emitted exactly once, only for a

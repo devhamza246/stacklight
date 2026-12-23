@@ -58,7 +58,7 @@ export interface StatusInfo {
   kb_error: string | null;
 }
 
-export type ApprovalStatus = "pending" | "approved" | "rejected";
+export type ApprovalStatus = "pending" | "approved" | "rejected" | "failed";
 export type ReplaceChange = { type: "replace_text"; find: string; replace: string; replace_all: boolean };
 export type ArchiveChange = { type: "archive" };
 export type SupersedeChange = { type: "supersede"; superseded_by_document_id: number };
@@ -69,6 +69,8 @@ export interface KbChangePayload {
 export interface ReplyPayload {
   ticket_text?: string | null; subject?: string | null; body: string;
   citations: { chunk_id?: number; quote?: string; title?: string; [k: string]: unknown }[]; tone: string;
+  /** Fact-check outcome of the draft; absent on older proposals. */
+  claims_total?: number | null; claims_supported?: number | null; unsupported_claims?: string[];
 }
 export interface Approval {
   id: number; kind: string; payload: KbChangePayload | ReplyPayload | Record<string, unknown>;

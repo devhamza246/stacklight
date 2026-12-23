@@ -20,11 +20,13 @@ documents, otherwise `archive`.
 
 Safety: document text (titles included) reaches the LLM escaped and delimited, via the same
 formatter as retrieved passages, and the system prompts say it is data. LLM output is parsed
-strictly; unparseable or invalid output yields no finding. `LLMUnavailable` is NOT caught: the
-caller decides how to report an outage. Findings already pending in the approval queue (same
+strictly; unparseable or invalid output yields no finding. A call that hits `LLMUnavailable` is
+retried once on its own (re-running the whole audit would pay again for every pair and lose the
+findings already made); a second failure propagates and the caller decides how to report it. Findings already pending in the approval queue (same
 kind and documents, tracked by a `[key]` prefix on finding_summary) are skipped before any LLM
 call. Each LLM call runs in its own `curator.judge` span, which carries that call's usage.
 """
+import asyncio
 import html
 import json
 import logging
@@ -149,12 +151,20 @@ def _parse(model: type[_Strict], text: str):
 
 
 @traced("curator", "judge")
-async def _ask(system: str, user: str, schema: dict) -> client.LLMResult:
+async def _ask_once(system: str, user: str, schema: dict) -> client.LLMResult:
     """One LLM call = one span, carrying only that call's usage."""
     return await client.complete(
         [{"role": "system", "content": system}, {"role": "user", "content": user}],
         json_schema=schema,
     )
+
+
+async def _ask(system: str, user: str, schema: dict) -> client.LLMResult:
+    try:
+        return await _ask_once(system, user, schema)
+    except client.LLMUnavailable:
+        await asyncio.sleep(get_settings().graph_retry_interval_s)
+        return await _ask_once(system, user, schema)
 
 
 _KEY = r"^\[([^\]]+)\]"

@@ -43,6 +43,8 @@ export function useApprovals(client: Client = realApi): ApprovalsState {
   const [uis, setUis] = useState<Record<number, CardUi>>({});
   const inflight = useRef(new Set<number>());
   const alive = useRef(true);
+  const pendingRef = useRef(pending);
+  pendingRef.current = pending;
   const clientRef = useRef(client);
   clientRef.current = client;
 
@@ -99,7 +101,9 @@ export function useApprovals(client: Client = realApi): ApprovalsState {
         patch(id, { error: "This proposal no longer exists (the demo data may have been refreshed)." });
         await refresh();
       } else if (e.kind === "unprocessable") {
-        patch(id, { error: `The approved change could not be applied, so nothing was changed. ${e.message}` });
+        // The server closed it as failed: the text or page it was written for has changed since.
+        const card = pendingRef.current.find((a) => a.id === id);
+        if (card) resolve({ ...card, status: "failed", result: { error: e.message } }, false, false);
       } else if (e.kind === "rate_limited" || e.kind === "busy") {
         const wait = e.retryAfterS ?? 10;
         patch(id, { error: `Too many actions in a short time. Try again in ${wait} s.`, blockedUntil: Date.now() + wait * 1000 });

@@ -315,3 +315,25 @@ async def test_secret_straddling_truncation_boundary_is_not_partially_leaked(mon
     user = s.draft_calls[0][-1]["content"]
     assert "sk-live" not in user and "Z9y8" not in user and "[REDACTED]" in user
     assert "Z9y8" not in json.dumps(pending()[0][2])
+
+
+async def test_reviewer_gets_the_unsupported_claims(monkeypatch, hits):
+    from app.agents import drafter
+    from app.agents.state import FactCheck
+
+    async def check(ans, h):
+        return FactCheck(0.75, ["We refund in 1 day"], claims_total=4, claims_supported=3)
+
+    monkeypatch.setattr(drafter, "check", check)
+    seen = {}
+
+    async def fake_propose(kind, payload):
+        seen.update(payload)
+        return 5
+
+    monkeypatch.setattr(drafter, "propose", fake_propose)
+    Stub(monkeypatch, draft_out=good())
+    d = await drafter.draft("How long do refunds take?", "support")
+    assert not d.abstained and d.subject
+    assert (seen["claims_total"], seen["claims_supported"]) == (4, 3)
+    assert seen["unsupported_claims"] == ["We refund in 1 day"]

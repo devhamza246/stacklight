@@ -57,6 +57,13 @@ describe("ApprovalQueue cards", () => {
     expect(screen.getByRole("button", { name: /Approve and mark sent/ })).toBeInTheDocument();
   });
 
+  it("lists the claims of a draft that the sources do not support", async () => {
+    const r = structuredClone(REPLY_APPROVAL);
+    Object.assign(r.payload, { claims_total: 4, claims_supported: 3, unsupported_claims: ["We refund within 1 day"] });
+    render(<Harness client={clientWith([r])} />);
+    expect(await screen.findByRole("note")).toHaveTextContent(/1 of 4 claims are not supported.*We refund within 1 day/);
+  });
+
   it("falls back to a generic card for unknown kinds", async () => {
     const odd: Approval = { ...REFUND_APPROVAL, id: 11, kind: "mystery", payload: { a: 1 } };
     render(<Harness client={clientWith([odd])} />);
@@ -118,20 +125,25 @@ describe("approval decisions", () => {
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
-  it("shows an inline message on 404, 422 and 429 and keeps the card", async () => {
+  it("shows an inline message on 404 and 429 and keeps the card", async () => {
     const decide = vi.fn()
       .mockRejectedValueOnce(new ApiError("not_found", 404, "unknown approval"))
-      .mockRejectedValueOnce(new ApiError("unprocessable", 422, "text not found"))
       .mockRejectedValueOnce(new ApiError("rate_limited", 429, "slow down", 30));
     render(<Harness client={clientWith([REFUND_APPROVAL], decide)} />);
     const approve = await screen.findByRole("button", { name: /Approve change/ });
     await userEvent.click(approve);
     expect(await screen.findByRole("alert")).toHaveTextContent(/no longer exists/);
     await userEvent.click(screen.getByRole("button", { name: /Approve change/ }));
-    await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent(/could not be applied/));
-    await userEvent.click(screen.getByRole("button", { name: /Approve change/ }));
     await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent(/Try again in 30 s/));
     expect(screen.getByRole("button", { name: /Approve change/ })).toBeDisabled();
+  });
+
+  it("closes a proposal the server could not apply (422) and says nothing changed", async () => {
+    const decide = vi.fn().mockRejectedValue(new ApiError("unprocessable", 422, "text not found"));
+    render(<Harness client={clientWith([REFUND_APPROVAL], decide)} />);
+    await userEvent.click(await screen.findByRole("button", { name: /Approve change/ }));
+    expect(await screen.findByText(/Couldn’t apply this change. Nothing was changed/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Approve change/ })).toBeNull();
   });
 
   it("treats 503 resetting as a calm retryable state and keeps the card", async () => {

@@ -15,7 +15,8 @@ def get_pool() -> AsyncConnectionPool:
     """Process-wide async pool. Created closed; callers `await pool.open()`."""
     global _pool
     if _pool is None:
-        _pool = AsyncConnectionPool(get_settings().database_url, open=False)
+        _pool = AsyncConnectionPool(
+            get_settings().database_url, open=False, min_size=2, max_size=get_settings().db_pool_max)
     return _pool
 
 

@@ -43,6 +43,7 @@ ROOT = Path(__file__).resolve().parents[3]
 ADMIN_URL = os.environ.get("E2E_ADMIN_URL", "postgresql://stacklight:stacklight@127.0.0.1:15432/postgres")
 DB_NAME = os.environ.get("E2E_DB", "stacklight_e2e")
 DB_URL = ADMIN_URL.rsplit("/", 1)[0] + "/" + DB_NAME
+RERANK_DELAY_S = 0.15  # the retriever must be visibly "active" for at least one browser frame
 DELAY_S = float(os.environ.get("E2E_LLM_DELAY_MS", "350")) / 1000
 JUDGE_DELAY_S = 0.02
 DIM = 384
@@ -79,6 +80,7 @@ async def fake_embed(texts: list[str]) -> list[list[float]]:
 
 class FakeCrossEncoder:
     def predict(self, pairs):
+        time.sleep(RERANK_DELAY_S)  # runs in a worker thread
         out = []
         for q, t in pairs:
             qt, tt = set(_tokens(q)), set(_tokens(t))

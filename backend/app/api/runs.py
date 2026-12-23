@@ -47,8 +47,9 @@ INTERNAL_MESSAGE = "Something went wrong while running this request."
 class Busy(Exception):
     """Too many queued + running runs; the caller should answer HTTP 429."""
 
-    def __init__(self, retry_after_s: int = 5):
-        super().__init__("busy")
+    def __init__(self, retry_after_s: int = 5, kind: str = "busy"):
+        super().__init__(kind)
+        self.kind = kind  # "busy" (everyone waits) | "rate_limited" (this client holds enough runs)
         self.retry_after_s = retry_after_s
 
 
@@ -127,6 +128,7 @@ class RunManager:
         self._buffers: dict[str, RunBuffer] = {}
         self._tasks: dict[str, asyncio.Task] = {}
         self._pending = 0  # queued + running; checked and bumped with no await in between
+        self._by_client: dict[str, int] = {}  # queued + running runs per client
         self._curating = 0  # queued + running audits: one at a time (an audit judges many pairs)
 
     # ---- public ----
@@ -135,12 +137,16 @@ class RunManager:
         """Queued + running runs."""
         return self._pending
 
-    async def start(self, message: str, mode: str, tone: str) -> str:
+    async def start(self, message: str, mode: str, tone: str, *, client: str | None = None) -> str:
         s = get_settings()
         if self._pending >= s.max_pending_runs:
             raise Busy()
         if mode == "curate" and self._curating >= 1:
             raise Busy(s.curate_retry_after_s)
+        if client is not None:
+            if self._by_client.get(client, 0) >= s.max_runs_per_client:
+                raise Busy(kind="rate_limited")
+            self._by_client[client] = self._by_client.get(client, 0) + 1
         self._pending += 1  # atomic with the checks above: no await in between
         if mode == "curate":
             self._curating += 1
@@ -150,15 +156,13 @@ class RunManager:
         try:
             await run_store.create(run_id, mode, message)
         except BaseException:
-            self._pending -= 1
-            if mode == "curate":
-                self._curating -= 1
+            self._release(mode, client)
             raise
         self.prune()
         while len(self._buffers) >= s.max_run_buffers and self._evict_oldest_finished():
             pass
         self._buffers[run_id] = RunBuffer(s.run_buffer_max_events)
-        task = asyncio.create_task(self._run(run_id, message, mode, tone), name=f"run-{run_id}")
+        task = asyncio.create_task(self._run(run_id, message, mode, tone, client), name=f"run-{run_id}")
         self._tasks[run_id] = task
         task.add_done_callback(lambda _t, rid=run_id: self._tasks.pop(rid, None))
         return run_id
@@ -179,6 +183,17 @@ class RunManager:
             await asyncio.wait(tasks)
 
     # ---- internals ----
+    def _release(self, mode: str, client: str | None) -> None:
+        self._pending -= 1
+        if mode == "curate":
+            self._curating -= 1
+        if client is not None:
+            left = self._by_client.get(client, 0) - 1
+            if left > 0:
+                self._by_client[client] = left
+            else:
+                self._by_client.pop(client, None)
+
     def _evict_oldest_finished(self) -> bool:
         for rid, buf in self._buffers.items():  # insertion order = oldest first
             if buf.finished and not buf.subscribers:
@@ -198,7 +213,8 @@ class RunManager:
             if buf.finished_at is not None and buf.finished_at < horizon and not buf.subscribers:
                 del self._buffers[rid]
 
-    async def _run(self, run_id: str, message: str, mode: str, tone: str) -> None:
+    async def _run(self, run_id: str, message: str, mode: str, tone: str,
+                   client: str | None = None) -> None:
         buf = self._buffers[run_id]
         try:
             async with self._sem:
@@ -213,21 +229,16 @@ class RunManager:
             await self._fail(run_id, buf, "internal", INTERNAL_MESSAGE, None)
             raise
         except TimeoutError:
-            await self._fail(run_id, buf, "timeout", TIMEOUT_MESSAGE, None)
+            await self._fail(run_id, buf, "timeout", TIMEOUT_MESSAGE,
+                             await self._partial(run_id, buf))
         except LLMUnavailable:
-            partial = None
-            with suppress(Exception):
-                if mode in ("auto", "curate"):
-                    ids = await run_store.proposed_since(run_id)
-                    partial = {"partial": True, "approval_ids": ids}
+            partial = await self._partial(run_id, buf)
             await self._fail(run_id, buf, "llm_unavailable", UNAVAILABLE_MESSAGE, partial)
         except Exception:
             log.exception("run %s failed", run_id)
             await self._fail(run_id, buf, "internal", INTERNAL_MESSAGE, None)
         finally:
-            self._pending -= 1
-            if mode == "curate":
-                self._curating -= 1
+            self._release(mode, client)
             await self._forget_checkpoints(run_id)
             await buf.close()
 
@@ -241,6 +252,20 @@ class RunManager:
             await saver.adelete_thread(run_id)
         except Exception:
             log.warning("could not delete checkpoints of run %s", run_id, exc_info=True)
+
+    async def _partial(self, run_id: str, buf: RunBuffer) -> dict | None:
+        """Fixes an audit had already queued when it was stopped: announced like any other, so the
+        UI shows them, and recorded on the run. None for other modes."""
+        try:
+            ids = await run_store.proposed_since(run_id)
+            if ids is None:
+                return None
+            for i in ids:
+                await buf.append(events.ApprovalProposedEvent(approval_id=i, kind="kb_change"))
+            return {"partial": True, "approval_ids": ids}
+        except Exception:
+            log.warning("could not collect partial results of run %s", run_id, exc_info=True)
+            return None
 
     async def _fail(self, run_id, buf, code, message, result) -> None:
         with suppress(Exception):

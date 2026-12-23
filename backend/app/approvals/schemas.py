@@ -17,6 +17,10 @@ class ReplyPayload(_Strict):
     body: str = Field(min_length=1)
     citations: list[dict[str, Any]] = Field(default_factory=list)
     tone: str = "neutral"
+    # Fact-check outcome, for the reviewer. None/empty on proposals made without one.
+    claims_total: int | None = None
+    claims_supported: int | None = None
+    unsupported_claims: list[str] = Field(default_factory=list)
 
 
 class ReplaceText(_Strict):

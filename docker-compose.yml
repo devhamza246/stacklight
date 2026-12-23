@@ -21,8 +21,16 @@ x-backend-env: &backend-env
   MAX_STREAMS_PER_IP: ${MAX_STREAMS_PER_IP:-4}
   MAX_PENDING_RUNS: ${MAX_PENDING_RUNS:-12}
   MAX_CONCURRENT_RUNS: ${MAX_CONCURRENT_RUNS:-4}
+  MAX_RUNS_PER_CLIENT: ${MAX_RUNS_PER_CLIENT:-3}
+  READ_LIMIT_PER_MIN: ${READ_LIMIT_PER_MIN:-240}
+  LLM_MAX_OUTPUT_TOKENS: ${LLM_MAX_OUTPUT_TOKENS:-8000}
   RUN_TIMEOUT_S: ${RUN_TIMEOUT_S:-120}
   UNKNOWN_COST_PER_RUN_USD: ${UNKNOWN_COST_PER_RUN_USD:-0.02}
+
+# Docker keeps container logs forever by default.
+x-logging: &logging
+  driver: json-file
+  options: {max-size: 10m, max-file: "3"}
 
 services:
   app:
@@ -38,7 +46,6 @@ services:
       - "${STACKLIGHT_BIND:-127.0.0.1}:${STACKLIGHT_PORT:-8780}:8000"
     depends_on:
       postgres: {condition: service_healthy}
-      redis: {condition: service_healthy}
     volumes:
       - hf_cache:/home/app/.cache/huggingface
     mem_limit: 1g
@@ -50,8 +57,12 @@ services:
       start_period: 15s
     networks: [stacklight]
     restart: unless-stopped
+    logging: *logging
 
+  # Optional batch ingestion: nothing in the app enqueues work, so the worker and its Redis only start with
+  # `docker compose --profile batch up -d`.
   worker:
+    profiles: [batch]
     image: ghcr.io/devhamza246/stacklight-app:${STACKLIGHT_IMAGE_TAG:-local}
     build:
       context: .
@@ -74,6 +85,7 @@ services:
       start_period: 30s
     networks: [stacklight]
     restart: unless-stopped
+    logging: *logging
 
   postgres:
     image: pgvector/pgvector:pg16
@@ -91,8 +103,10 @@ services:
       retries: 10
     networks: [stacklight]
     restart: unless-stopped
+    logging: *logging
 
   redis:
+    profiles: [batch]
     image: redis:7-alpine
     command: ["redis-server", "--maxmemory", "128mb", "--maxmemory-policy", "allkeys-lru"]
     mem_limit: 192m
@@ -103,6 +117,7 @@ services:
       retries: 10
     networks: [stacklight]
     restart: unless-stopped
+    logging: *logging
 
 networks:
   stacklight:

@@ -1,11 +1,12 @@
 """Per-IP rate limiting for the anonymous public demo (in-memory, single process).
 
-Two limits, both keyed by client IP:
+Three limits, all keyed by client (IPv4 address, or IPv6 /64: one subscriber owns a whole /64):
 - a sliding window of `rate_limit_per_min` requests per 60 s on the mutating/expensive
   endpoints (POST chat/curate/draft and approval decisions);
+- a separate window of `read_limit_per_min` for the other GET /api/* reads;
 - at most `max_streams_per_ip` concurrently open SSE streams (GET /api/runs/{id}/events).
 
-Everything else (static assets, /health, other reads) is exempt.
+Everything else (static assets, /health) is exempt.
 
 Client IP is the socket peer unless `trust_proxy_headers` is set (the tunnel deployment),
 in which case CF-Connecting-IP, then the first X-Forwarded-For entry, is used. With the
@@ -15,6 +16,7 @@ Memory is bounded: idle entries are swept periodically and at most `max_ips` IPs
 (least recently used evicted first). IPs are personal data: logs carry a short hash only.
 """
 import hashlib
+import ipaddress
 import logging
 import math
 import re
@@ -122,6 +124,20 @@ def client_ip(scope: Scope) -> str:
     return client[0] if client else "unknown"
 
 
+def client_key(scope: Scope) -> str:
+    """What limits are counted against: the IPv4 address, or the /64 network of an IPv6 one."""
+    ip = client_ip(scope)
+    try:
+        addr = ipaddress.ip_address(ip)
+    except ValueError:
+        return ip
+    if addr.version == 4:
+        return str(addr)
+    if addr.ipv4_mapped is not None:
+        return str(addr.ipv4_mapped)
+    return str(ipaddress.ip_network((addr.packed, 64), strict=False))
+
+
 def _rejection(error: str, retry_after_s: int) -> JSONResponse:
     return JSONResponse({"error": error, "retry_after_s": retry_after_s}, status_code=429,
                         headers={"Retry-After": str(retry_after_s)})
@@ -139,12 +155,14 @@ class RateLimitMiddleware:
         method, path = scope["method"], scope["path"]
         limited = method == "POST" and (path in _LIMITED_POSTS or _DECISION_PATH.match(path))
         stream = method == "GET" and _STREAM_PATH.match(path)
-        if not (limited or stream):
+        read = method == "GET" and not stream and path.startswith("/api/")
+        if not (limited or stream or read):
             return await self.app(scope, receive, send)
 
-        s, limiter, ip = get_settings(), get_limiter(), client_ip(scope)
-        if limited:
-            retry = limiter.check(ip, s.rate_limit_per_min)
+        s, limiter, ip = get_settings(), get_limiter(), client_key(scope)
+        if limited or read:
+            retry = (limiter.check(ip, s.rate_limit_per_min) if limited
+                     else limiter.check(f"read:{ip}", s.read_limit_per_min))
             if retry is not None:
                 log.warning("rate limited client %s on %s", ip_tag(ip), path)
                 return await _rejection("rate_limited", retry)(scope, receive, send)
