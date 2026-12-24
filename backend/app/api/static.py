@@ -19,10 +19,12 @@ from fastapi.responses import FileResponse
 ASSET_CACHE = "public, max-age=31536000, immutable"
 FILE_CACHE = "public, max-age=3600"
 INDEX_CACHE = "no-cache"
+ANALYTICS_HOST = "https://static.cloudflareinsights.com"
 
 
 def content_security_policy(root: Path) -> str:
-    """Same-origin only. The built page has one inline script (the theme, before first paint): its
+    """Same-origin only, plus the Web Analytics script Cloudflare injects when the site is proxied
+    through it (it reports back to this origin). The built page has one inline script (the theme, before first paint): its
     hash is computed from the index.html actually served, so a rebuild can never go stale."""
     index = root / "index.html"
     html = index.read_text(encoding="utf-8") if index.is_file() else ""
@@ -30,7 +32,7 @@ def content_security_policy(root: Path) -> str:
         "'sha256-" + base64.b64encode(hashlib.sha256(s.encode()).digest()).decode() + "'"
         for s in re.findall(r"<script>(.*?)</script>", html, re.S)]
     return "; ".join([
-        "default-src 'self'", " ".join(["script-src 'self'", *hashes]), "img-src 'self' data:",
+        "default-src 'self'", " ".join(["script-src 'self'", ANALYTICS_HOST, *hashes]), "img-src 'self' data:",
         "font-src 'self' data:", "object-src 'none'", "base-uri 'none'", "form-action 'self'",
         "frame-ancestors 'none'"])
 
