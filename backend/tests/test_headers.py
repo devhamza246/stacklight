@@ -76,7 +76,8 @@ def test_csp_allows_exactly_the_built_pages_inline_script(tmp_path):
         '<script>\n theme()\n</script><script type="module" src="/assets/a.js"></script>')
     csp = content_security_policy(tmp_path)
     digest = base64.b64encode(hashlib.sha256(b"\n theme()\n").digest()).decode()
-    assert f"script-src 'self' 'sha256-{digest}';" in csp
+    # Cloudflare injects its analytics script into the live page; without its host, visits go uncounted.
+    assert f"script-src 'self' https://static.cloudflareinsights.com 'sha256-{digest}';" in csp
     assert "unsafe" not in csp and "frame-ancestors 'none'" in csp
 
 
