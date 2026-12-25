@@ -1,5 +1,8 @@
 # Deploying the public demo (Cloudflare Tunnel)
 
+> **Setting up the home server? Follow [Deploy on a new server](../README.md#deploy-on-a-new-server) in the README instead.** This page is for
+> another host with its own Cloudflare tunnel, and for operating the demo (sections 5 to 7).
+
 > **These steps change the server's public exposure.** Check the host facts in section 1 yourself immediately before you act.
 
 The app has **no authentication** by design. Everything that keeps a public instance safe is configuration:
@@ -41,7 +44,7 @@ Edit `.env`:
 STACKLIGHT_PORT=8780            # host port; any free one
 # STACKLIGHT_BIND stays unset = 127.0.0.1. Do NOT set 0.0.0.0: the app has no auth.
 POSTGRES_PASSWORD=<a long random value>
-LLM_MODEL=<a cheap, priced model, e.g. claude-haiku-4-5>
+LLM_MODEL=<a cheap, priced model, e.g. claude-haiku-5-5>
 ANTHROPIC_API_KEY=<key>         # or OPENAI_API_KEY for an OpenAI model
 DAILY_SPEND_CAP_USD=2           # the demo pauses itself at this daily total (UTC day)
 RATE_LIMIT_PER_MIN=20           # per client IP, on chat / curate / draft / approval decisions
@@ -67,12 +70,12 @@ and run records are cleared. Spend history is kept (a reset does not reset the c
 ## 3. Start and verify locally
 
 ```bash
-docker compose -p stacklight-demo up -d --build --wait
+./deploy.sh
 curl -s http://127.0.0.1:8780/health            # {"status":"ok"}
 curl -s http://127.0.0.1:8780/api/status        # documents, kb_ready, spend_today_usd, cap_usd, status
 ```
 
-On the server use `./deploy.sh` instead: it first pulls the image CI built and scanned for the checkout's commit
+`deploy.sh` first pulls the image CI built and scanned for the checkout's commit
 (`ghcr.io/devhamza246/stacklight-app:<sha>`, needs `docker login ghcr.io` on the host) and starts it with `--no-build`. If the
 pull fails, CI has not published the commit yet, the checkout has local edits, or `STACKLIGHT_IMAGE_MODE=build` is set, it
 builds on the host instead.
@@ -103,7 +106,7 @@ networks:
     external: true
 ```
 
-Then `docker compose -p stacklight-demo up -d`. The service target is `http://stacklight-app:8000` (container port
+Then run `./deploy.sh`. Do not use a plain `docker compose up`: it skips `deploy.env` and looks for a locally built image. The service target is `http://stacklight-app:8000` (container port
 8000, not the host port). The host port can stay bound to `127.0.0.1` for local checks. If you prefer not to touch
 compose files: `docker network connect --alias stacklight-app <its-docker-network> stacklight-demo-app-1` (lost when the
 container is re-created).
@@ -173,7 +176,7 @@ flight.
 
 **When the cap trips:** `/api/status` returns `"status":"demo_paused"`, the UI shows the paused banner, and new runs get
 HTTP 503 until the next UTC midnight (`resets_at`). Nothing needs doing. To resume sooner, raise `DAILY_SPEND_CAP_USD`
-in `.env` and `docker compose -p stacklight-demo up -d` (recreates the app container; the KB and spend history stay).
+in `.env` (or `deploy.env`, which wins) and run `./deploy.sh` (recreates the app container; the KB and spend history stay).
 Check the provider's dashboard before raising it.
 
 **Single worker:** runs and their event streams live in the API process, so keep one app replica and one uvicorn worker

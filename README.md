@@ -8,6 +8,8 @@ and shows the closest sources instead of guessing. A Curator agent audits the kn
 pages and proposes exact fixes; a Drafter writes support and sales replies. Nothing is sent and nothing in the knowledge
 base changes without a recorded human approval.
 
+Setting up a server? Go to [Deploy on a new server](#deploy-on-a-new-server).
+
 **Live demo: [stacklight.hamzacodes.dev](https://stacklight.hamzacodes.dev)** (no login; click **How it works** for a 30-second tour). It runs on a made-up company's docs, "sending" is simulated, the sample knowledge base resets every 6 hours, and a daily spend cap pauses it if it is overused.
 
 ![Cited answer with the source drawer open](docs/ui/screens/desktop-light-answer-drawer.png)
@@ -146,12 +148,157 @@ until it is ready). Later starts are immediate.
 - **No key?** The app still loads and retrieval works, but a run fails cleanly with an "answer service isn't responding"
   banner and nothing is changed.
 - **Swap the model** by changing `LLM_MODEL` to any [LiteLLM](https://docs.litellm.ai) model string and setting that
-  provider's key. Cost per run is shown in the UI when LiteLLM has a price for the model, and "cost unknown" otherwise
+  provider's key (the compose file passes on Anthropic and OpenAI keys; add a line there for another provider). Cost per run is shown in the UI when LiteLLM has a price for the model, and "cost unknown" otherwise
   (unpriced models are charged a flat estimate against the spend cap so they cannot bypass it). Embeddings and the reranker run locally and are configurable too.
 - **Loopback only by default** (`127.0.0.1:8780`). **There is no authentication.** Do not bind it to `0.0.0.0` or
   publish it without the safeguards below; anyone who can reach it can spend your LLM budget.
 - **Running it for yourself, not as a public demo?** Whoever can reach the UI can approve KB edits: put your own auth in front (for example Cloudflare Access).
   Set `DEMO_RESET_INTERVAL_H=0` before loading your own documents; the scheduled reset deletes anything outside `corpus/`.
+
+## Deploy on a new server
+
+This is for the home server. For a try-out on your own computer, [Run it](#run-it) is enough.
+
+| Mark | Meaning |
+|---|---|
+| ✅ | Run on an empty Docker machine on 2026-12-25: made-up password, no model key, a test certificate for nginx, and the two search models downloaded beforehand |
+| ⚠️ | Not tested on a clean machine |
+
+### 1. Before you start ⚠️
+
+- Do steps 0 to 8 of [Set up a new server](https://github.com/devhamza246/homelab#set-up-a-new-server) in the homelab repository. They
+  give you Docker, the `docker login ghcr.io`, the `ingress_default` network, nginx and the Cloudflare tunnel. This app is part of step 9.
+- Stacklight needs no other app.
+- Free memory: about 800 MB (limits: 1 GB for the app, 768 MB for Postgres). Free disk: about 3 GB for the image, more if the server builds it itself.
+- The server needs internet at the first start, to download two small models from Hugging Face. No account is needed.
+- One key, an Anthropic API key from [platform.claude.com](https://platform.claude.com/), Settings, API keys. Create one for this app only and set a
+  spend limit there too.
+
+### 2. Get the code ✅
+
+```bash
+cd /mnt/Data/Github
+git clone https://github.com/devhamza246/stacklight.git && cd stacklight
+```
+
+### 3. Settings ✅
+
+Two files, both ignored by git. Never commit them.
+
+1. `.env`. This creates it with a random database password and the values for a public site:
+   ```bash
+   cp .env.example .env && chmod 600 .env
+   sed -i -e "s/^POSTGRES_PASSWORD=.*/POSTGRES_PASSWORD=$(openssl rand -hex 24)/" \
+     -e 's/^DAILY_SPEND_CAP_USD=.*/DAILY_SPEND_CAP_USD=2/' \
+     -e 's/^RATE_LIMIT_PER_MIN=.*/RATE_LIMIT_PER_MIN=20/' \
+     -e 's/^# TRUST_PROXY_HEADERS=.*/TRUST_PROXY_HEADERS=true/' .env
+   ```
+   Then open `.env` in an editor and paste the key after `ANTHROPIC_API_KEY=`. ⚠️
+2. `docker-compose.override.yml`. It connects the app to nginx. Without it the public address answers 502:
+   ```bash
+   cat > docker-compose.override.yml <<'Y'
+   services:
+     app:
+       networks:
+         stacklight: {}
+         ingress_default:
+           aliases: [stacklight-app]
+   networks:
+     ingress_default:
+       external: true
+   Y
+   ```
+
+Every setting. "Default" is what you get when the line is missing.
+
+| Setting | Default | What it is |
+|---|---|---|
+| `ANTHROPIC_API_KEY` | empty | **Needed for answers.** Without it the site loads, but every question fails with "answer service isn't responding" |
+| `OPENAI_API_KEY` | empty | Only if `LLM_MODEL` is an OpenAI model. From platform.openai.com, API keys |
+| `LLM_MODEL` | `claude-haiku-5-5` | The model that writes and checks answers |
+| `POSTGRES_PASSWORD` | `stacklight` | **Change it before the first start.** Letters and digits only (`openssl rand -hex 24`). Postgres reads it only once, when the database is created. If you change it later, the app cannot log in |
+| `TRUST_PROXY_HEADERS` | `false` | **`true` behind nginx and Cloudflare**, or all visitors share one rate limit. Keep `false` when there is no proxy in front |
+| `STACKLIGHT_PORT` | `8780` | Port on the server itself |
+| `STACKLIGHT_BIND` | `127.0.0.1` | Address for that port. Leave it: the app has no login |
+| `DAILY_SPEND_CAP_USD` | `5` | The site pauses at this daily cost until midnight UTC |
+| `UNKNOWN_COST_PER_RUN_USD` | `0.02` | Counted per run when the model's price is unknown |
+| `LLM_MAX_OUTPUT_TOKENS` | `8000` | Longest reply per model call, thinking included |
+| `RATE_LIMIT_PER_MIN` | `30` | Questions, audits, drafts and approvals per visitor per minute |
+| `READ_LIMIT_PER_MIN` | `240` | Other API requests per visitor per minute |
+| `MAX_STREAMS_PER_IP` | `4` | Open answer streams per visitor |
+| `MAX_RUNS_PER_CLIENT` | `3` | Waiting and running questions per visitor |
+| `MAX_PENDING_RUNS` | `12` | The same, for all visitors together |
+| `MAX_CONCURRENT_RUNS` | `4` | Questions worked on at the same time |
+| `RUN_TIMEOUT_S` | `120` | Seconds before a question is given up |
+| `AUTO_SEED` | `true` | Load the sample documents at the first start |
+| `DEMO_RESET_INTERVAL_H` | `6` | Hours between resets of the sample documents. **`0` before you load your own documents**: a reset deletes them |
+| `DEMO_RESET_RETRY_S` | `60` | Seconds to wait when a reset finds questions still running |
+| `EMBEDDING_MODEL`, `EMBEDDING_DIM` | `BAAI/bge-small-en-v1.5`, `384` | Search model and its vector size. They must match. The size is fixed when the database is created |
+| `RERANKER_MODEL` | `cross-encoder/ms-marco-MiniLM-L-6-v2` | Model that sorts the search results |
+
+`backend/app/config.py` has a few more settings, but the compose file does not pass them on, so they have no effect in `.env`.
+`deploy.sh` also reads an optional `deploy.env`, whose values win over `.env`. A new server does not need it. If the old server has one, copy it together with
+`.env`. `STACKLIGHT_IMAGE_MODE=build` is not for `.env`: write it in front of `./deploy.sh` to build the image on the server instead of downloading it. `STACKLIGHT_IMAGE_TAG` is set by `deploy.sh`; leave it out too.
+
+### 4. Database and data ✅
+
+There is nothing to prepare and nothing to copy from the old server. At every start the app creates or updates its own tables
+(`backend/app/migrations/`), and it loads the 81 sample documents when they are missing.
+
+| Docker volume | Holds | If it is lost |
+|---|---|---|
+| `stacklight-demo_pgdata` | Documents, approvals, traces, spend history | Sample documents load again. Your own documents and the history are gone |
+| `stacklight-demo_hf_cache` | The two models | Downloaded again |
+
+Only if you loaded your own documents: copy `pgdata` as described in
+[Bring data from the old server](https://github.com/devhamza246/homelab#bring-data-from-the-old-server), and use the old `POSTGRES_PASSWORD`. ⚠️
+
+### 5. First deploy ✅
+
+```bash
+./deploy.sh
+```
+
+It downloads the image that GitHub built and tested for this exact commit, starts Postgres and the app, and waits until both are healthy. If there is no
+such image, it builds one on the server, which is much slower ⚠️. Do not use homelab's `scripts/deploy.sh` for this app: it ignores the two files from step 3.
+
+### 6. Check
+
+1. Containers: `docker compose -p stacklight-demo ps` shows `app` and `postgres` as healthy. ✅
+2. App: `curl -s http://127.0.0.1:8780/health` answers `{"status":"ok"}`. ✅
+3. Documents: `curl -s http://127.0.0.1:8780/api/status` shows `"documents":81` and `"kb_ready":true` after one or two minutes. ✅
+   If `kb_error` is not `null`, read `docker compose -p stacklight-demo logs app`, then restart with
+   `docker compose -p stacklight-demo restart app`.
+4. nginx, from the server: ✅
+   ```bash
+   curl -s --resolve stacklight.hamzacodes.dev:443:<LAN_IP> https://stacklight.hamzacodes.dev/health
+   ```
+   `{"status":"ok"}` is good. `502` means that the override file from step 3 is missing.
+5. Public: open <https://stacklight.hamzacodes.dev> on a phone with mobile data, ask the prefilled question and open a citation. This also
+   proves that the key works. ⚠️
+
+nginx already knows this site: the file is `services/ingress/nginx/conf.d/stacklight.conf` in homelab. The tunnel route is homelab step 8.
+
+### 7. Later deploys ✅
+
+Nothing deploys by itself. Merge, wait until CI on `main` is green, then:
+
+```bash
+cd /mnt/Data/Github/stacklight && git pull --ff-only && ./deploy.sh
+```
+
+Before CI is done there is no image yet, and the script starts a slow build on the server. After a change in `.env`, run `./deploy.sh` again.
+Questions that are running during a deploy are lost.
+
+### 8. Rollback ✅
+
+```bash
+git log --oneline -10 main        # find the last good commit
+git checkout <commit> && ./deploy.sh
+```
+
+Go back to the newest version with `git checkout main && ./deploy.sh`. Images exist for commits on `main` since 2026-12-20; for older ones the script
+builds. A rollback does **not** undo database changes or approved edits. The database changes so far only add tables and columns, so older versions keep working.
 
 ## Safety for a public demo
 
@@ -168,7 +315,7 @@ Because anyone can click Approve on an open instance:
 - **Drafts are public.** `GET /api/approvals` shows every visitor's (redacted) draft ticket text to everyone until the next reset; the draft box says so.
 - Approval decisions are refused (HTTP 503 "resetting") while a scheduled reset is running.
 
-Public deployment through a Cloudflare Tunnel is written up in [docs/deploy.md](docs/deploy.md).
+Deployment on the home server: [Deploy on a new server](#deploy-on-a-new-server). Another host with its own Cloudflare Tunnel, and day-to-day operation: [docs/deploy.md](docs/deploy.md).
 
 ## Design decisions and trade-offs
 
