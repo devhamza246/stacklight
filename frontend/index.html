@@ -5,7 +5,9 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="color-scheme" content="light dark" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
-    <title>Stacklight</title>
+    <title>Stacklight: cited answers from your own documents</title>
+    <meta name="description" content="Ask a question about a company's documents. Stacklight quotes the source for each claim, or tells you it isn't sure. Free live demo, no login." />
+    <link rel="canonical" href="https://stacklight.hamzacodes.dev/" />
     <script>
       // Apply a saved theme before first paint (no flash). Storage may be blocked.
       try { var t = localStorage.getItem("stacklight-theme"); if (t === "light" || t === "dark") document.documentElement.dataset.theme = t; } catch (e) {}
@@ -13,6 +15,11 @@
   </head>
   <body>
     <div id="root"></div>
+    <noscript>
+      <h1>Stacklight</h1>
+      <p>Stacklight answers questions from a set of company documents and shows the passage behind each claim. If the documents don't say, it tells you. The demo needs JavaScript to run.</p>
+      <p>Built by <a href="https://hamzacodes.dev">Hamza Hameed</a>, a Python backend and AI engineer.</p>
+    </noscript>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

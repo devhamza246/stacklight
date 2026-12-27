@@ -98,6 +98,7 @@ export function ChatPanel(p: Props) {
             </div>
             {composerEl(true)}
             <SuggestionChips onPick={p.onPick} onAudit={p.onAudit} disabled={p.composerDisabled || running} />
+            <p className="built-by">Built by <a href="https://hamzacodes.dev">Hamza Hameed</a>, a Python backend and AI engineer.</p>
           </div>
         </div>
       </main>
