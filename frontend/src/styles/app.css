@@ -129,7 +129,7 @@
 }
 .docdiff .q-scope { margin: 10px 0 0; }
 
-/* ---------- Phone header: keep the status, help and theme controls inside 360 px ---------- */
+/* ---------- Phone header: keep the status, help and theme controls inside 320 px ---------- */
 @media (max-width: 520px) {
   .topbar { padding: 0 var(--sp-3); gap: var(--sp-2); }
   .brand { gap: var(--sp-2); }
@@ -138,3 +138,4 @@
   .status-pill { padding: 0 8px; gap: 6px; font-size: 11px; }
   .tour-btn { padding: 0 10px; }
 }
+@media (max-width: 400px) { .topbar .logo { display: none; } }

@@ -70,7 +70,7 @@ describe("App", () => {
       expect(screen.getByRole("button", { name: chip })).toBeInTheDocument();
     }
     expect(await screen.findByText("Nothing waiting for review")).toBeInTheDocument();
-    expect(await screen.findByText(/\$0\.19 of \$2\.00/)).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole("status", { name: "Demo status" })).toHaveTextContent("$0.19 of $2.00"));
     expect(screen.getByRole("navigation", { name: "Sections" })).toBeInTheDocument();
   });
 
