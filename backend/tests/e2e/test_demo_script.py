@@ -197,6 +197,33 @@ def test_mobile_layout_and_tab_bar(server, make_page, shot):
     assert page.errors == []
 
 
+@pytest.mark.parametrize("status", [
+    {},
+    {"status": "demo_paused"},
+    {"kb_ready": False},
+    {"kb_ready": False, "kb_error": "Knowledge base setup failed. Restart the app to retry."},
+], ids=["ok", "paused", "preparing", "setup-failed"])
+def test_header_fits_every_width(server, make_page, status):
+    """The header is the page's widest fixed row: if it doesn't fit, the whole page slides sideways."""
+    page = make_page({"width": 320, "height": 800}, "light")
+    body = {**server.get_json("/api/status"), "kb_ready": True, "kb_error": None, **status}
+    page.route("**/api/status", lambda route: route.fulfill(json=body))
+    page.goto(server.url)
+    page.locator(".status-pill:not(:has-text('Connecting'))").wait_for()
+    too_wide = {}
+    for width in (320, 360, 375, 390, 414, 480, 520, 521, 600, 640, 641, 768, 1023, 1024, 1280):
+        page.set_viewport_size({"width": width, "height": 800})
+        content = page.evaluate("document.querySelector('.topbar').scrollWidth")
+        if content > width:
+            too_wide[width] = content
+    assert too_wide == {}
+    # Shortening the header must not hide the name or the buttons.
+    page.set_viewport_size({"width": 320, "height": 800})
+    for part in (".wordmark", ".tour-btn", ".theme-toggle"):
+        box = page.locator(part).bounding_box()
+        assert box["width"] > 40 and box["x"] + box["width"] <= 320
+
+
 def test_mobile_audit_queue_badge(server, make_page, shot):
     server.reset()
     page = make_page(MOBILE, "light")

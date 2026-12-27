@@ -22,24 +22,28 @@ svg.i.lg { width: 20px; height: 20px; }
 .skip:focus { top: 8px; }
 
 /* ---------- App shell ---------- */
-.app { height: 100vh; height: 100dvh; display: grid; grid-template-rows: auto minmax(0, 1fr) auto; }
+.app { height: 100vh; height: 100dvh; display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) auto; }
 .topbar {
   display: flex; align-items: center; justify-content: space-between; gap: var(--sp-4);
   padding: 0 var(--sp-4); min-height: 56px; border-bottom: 2px solid var(--rule); background: var(--bg);
 }
-.brand { display: flex; align-items: center; gap: var(--sp-3); min-width: 0; }
+.brand { display: flex; align-items: center; gap: var(--sp-3); flex: 1 0 auto; }
 .logo { width: 30px; height: 30px; flex: none; color: var(--text); }
-.brand-text { display: flex; align-items: baseline; gap: var(--sp-4); min-width: 0; }
+.brand-text { display: flex; align-items: baseline; gap: var(--sp-4); flex: 1; }
 .wordmark { font: 600 23px/1 var(--font-serif); letter-spacing: -.02em; }
-.tagline { display: none; color: var(--text-2); font-size: var(--fs-sm); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.topbar-actions { display: flex; align-items: center; gap: var(--sp-2); }
+.tagline { display: none; flex: 1; width: 0; color: var(--text-2); font-size: var(--fs-sm); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.topbar-actions { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; }
+.topbar-actions > button { flex: none; }
+/* The status text is the one part of the header that gives way when the row is too narrow. */
+.status { min-width: 0; }
 .status-pill {
-  display: inline-flex; align-items: center; gap: 8px; min-height: 32px; padding: 0 12px;
+  display: flex; align-items: center; gap: 8px; min-height: 32px; padding: 0 12px;
   border: 1px solid var(--border-strong); background: var(--surface); border-radius: var(--radius-sm);
   font: 500 var(--fs-xs)/1 var(--font-mono); color: var(--text-2); white-space: nowrap;
 }
 .status-pill strong { color: var(--text); font-weight: 600; }
-.status-pill .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--ok-text); }
+.status-pill > :not(.dot, svg) { min-width: 0; overflow: hidden; text-overflow: ellipsis; line-height: 1.4; }
+.status-pill .dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--ok-text); }
 .status-pill.is-paused { background: var(--warn-bg); border-color: var(--warn-border); color: var(--warn-text); }
 .status-pill.is-paused strong { color: var(--warn-text); }
 .status-pill.is-paused .dot { background: none; width: auto; height: auto; border-radius: 0; }
@@ -83,7 +87,8 @@ svg.i.lg { width: 20px; height: 20px; }
   .tabbar { display: none; }
 }
 @media (min-width: 1280px) { .workspace { grid-template-columns: minmax(0, 1fr) 500px; } }
-@media (max-width: 520px) { .hide-sm { display: none; } }
+@media (max-width: 680px) { .hide-sm { display: none; } }
+@media (max-width: 359px) { .hide-xs { display: none; } }
 
 /* ---------- Buttons ---------- */
 .btn {
@@ -419,7 +424,7 @@ svg.i.lg { width: 20px; height: 20px; }
 @media (prefers-reduced-motion: reduce) { .tour, .tour-spot { transition: none; } }
 .link-btn.inline, .intro-tour .link-btn { background: none; border: 0; padding: 0; min-height: 0; margin-left: 0; font: inherit; font-weight: 600; cursor: pointer; }
 .tour-btn { gap: 6px; }
-@media (max-width: 480px) { .tour-btn .tour-label { display: none; } }
+@media (max-width: 560px) { .tour-btn .tour-label { display: none; } }
 .intro .intro-tour { margin-top: var(--sp-2); font-size: var(--fs-sm); }
 .built-by { margin-top: var(--sp-5); color: var(--text-2); font-size: var(--fs-sm); }
 

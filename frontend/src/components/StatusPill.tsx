@@ -32,7 +32,7 @@ export function StatusPill({ info, error }: { info: StatusInfo | null; error: bo
       <span className="status-pill">
         <span className="dot" aria-hidden="true" />
         <strong className="hide-sm">Live demo</strong>
-        <span><span className="hide-sm">· </span>{usd(info.spend_today_usd, info.cost_known)} of {usd(info.cap_usd, true)}<span className="hide-sm"> today</span></span>
+        <span><span className="hide-sm">· </span>{usd(info.spend_today_usd, info.cost_known)}<span className="hide-xs"> of {usd(info.cap_usd, true)}</span><span className="hide-sm"> today</span></span>
       </span>
     );
   } else {
