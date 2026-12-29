@@ -9,6 +9,7 @@ from functools import lru_cache
 import litellm
 
 from app.config import get_settings
+from app.service_status import report, state_of
 from app.tracing.trace import mark_cost_unknown
 
 
@@ -82,6 +83,12 @@ def _listed_as_free(model: str) -> bool:
     return entry.get("input_cost_per_token") == 0 and entry.get("output_cost_per_token") == 0
 
 
+def _report(model: str, error: Exception | None = None) -> None:
+    """Tell homelab whether Claude still accepts us. Other providers have no alert there."""
+    if model.startswith(("claude", "anthropic/")):
+        report("claude", state_of(getattr(error, "status_code", None), str(error)) if error else "ok")
+
+
 async def complete(
     messages: list[dict], *, model: str | None = None, json_schema: dict | None = None
 ) -> LLMResult:
@@ -94,8 +101,10 @@ async def complete(
         if isinstance(e, asyncio.CancelledError):
             raise
         raise LLMUnavailable(f"{type(e).__name__}: {e}") from e
-    except Exception as e:  # auth, auth, rate limits, provider outages
+    except Exception as e:  # auth, credit, rate limits, provider outages
+        _report(kw["model"], e)
         raise LLMUnavailable(f"{type(e).__name__}: {e}") from e
+    _report(kw["model"])
     latency_ms = int((time.perf_counter() - start) * 1000)
     usage = resp.usage
     in_tok, out_tok = int(usage.prompt_tokens), int(usage.completion_tokens)
@@ -120,7 +129,9 @@ async def stream(
             text = chunk.choices[0].delta.content if chunk.choices else None
             if text:
                 yield text
+        _report(kw["model"])
     except Exception as e:
+        _report(kw["model"], e)
         raise LLMUnavailable(f"{type(e).__name__}: {e}") from e
 
 
