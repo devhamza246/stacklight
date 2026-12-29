@@ -1,4 +1,7 @@
 import asyncio
+import http.server
+import json
+import threading
 from types import SimpleNamespace
 
 import pytest
@@ -184,3 +187,90 @@ async def test_output_is_capped_and_never_above_the_models_own_limit(monkeypatch
     await client.complete([{"role": "user", "content": "x"}])
     await client.complete([{"role": "user", "content": "x"}], model="tiny")
     assert captured == [get_settings().llm_max_output_tokens, 1000]
+
+
+# --- the log line that homelab turns into a Slack alert (app/service_status.py) ---
+
+MSG = [{"role": "user", "content": "private visitor text"}]
+
+
+@pytest.fixture
+def fake_claude(monkeypatch):
+    """A local server that refuses like the Claude API, so LiteLLM's own error mapping is under test."""
+    reply = {}
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def do_POST(self):
+            self.rfile.read(int(self.headers["content-length"]))
+            body = json.dumps({"type": "error", "error": {
+                "type": "some_error", "message": reply["message"]}}).encode()
+            self.send_response(reply["status"])
+            self.send_header("content-type", "application/json")
+            self.send_header("content-length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *args):
+            pass
+
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    monkeypatch.setenv("ANTHROPIC_API_BASE", f"http://127.0.0.1:{server.server_port}")
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "fake")
+    yield lambda status, message: reply.update(status=status, message=message)
+    server.shutdown()
+    server.server_close()
+
+
+def _alerts(capfd) -> list[str]:
+    return [ln for ln in capfd.readouterr().err.splitlines() if "HOMELAB_ALERT" in ln]
+
+
+def _line(state: str) -> str:
+    return 'HOMELAB_ALERT {"service": "claude", "state": "%s"}' % state
+
+
+async def _drain_stream(**kw):
+    async for _ in client.stream(MSG, **kw):
+        pass
+
+
+@pytest.mark.parametrize("call", [lambda: client.complete(MSG), _drain_stream], ids=["complete", "stream"])
+@pytest.mark.parametrize("status, message, expected", [
+    (401, "invalid x-api-key", ["key"]),
+    (400, "Your credit balance is too low to access the Anthropic API.", ["credit"]),
+    (404, "model: claude-x", ["model"]),
+    (429, "This request would exceed your rate limit", []),
+    (529, "Overloaded", []),
+])
+async def test_refused_claude_call_is_reported(fake_claude, capfd, call, status, message, expected):
+    fake_claude(status, message)
+    with pytest.raises(client.LLMUnavailable):
+        await call()
+    assert _alerts(capfd) == [_line(s) for s in expected]
+
+
+@pytest.mark.parametrize("model, expected", [
+    ("claude-haiku-5-5", ["ok"]), ("anthropic/claude-haiku-5-5", ["ok"]), ("gpt-4o-mini", [])])
+async def test_answers_are_reported_ok_for_claude_only(monkeypatch, capfd, model, expected):
+    async def chunks():
+        yield SimpleNamespace(choices=[SimpleNamespace(delta=SimpleNamespace(content="a"))])
+
+    async def stub(**kwargs):
+        return chunks() if kwargs.get("stream") else _response()
+
+    monkeypatch.setattr(client.litellm, "acompletion", stub)
+    await client.complete(MSG, model=model)
+    assert _alerts(capfd) == [_line(s) for s in expected]
+    await _drain_stream(model=model)
+    assert _alerts(capfd) == [_line(s) for s in expected]
+
+
+async def test_refused_call_to_another_provider_is_not_reported(monkeypatch, capfd):
+    async def stub(**kwargs):
+        raise client.litellm.AuthenticationError("bad key", llm_provider="openai", model="gpt-4o-mini")
+
+    monkeypatch.setattr(client.litellm, "acompletion", stub)
+    with pytest.raises(client.LLMUnavailable):
+        await client.complete(MSG, model="gpt-4o-mini")
+    assert _alerts(capfd) == []

@@ -174,6 +174,9 @@ decisions (HTTP 503 `resetting`) and waits for runs to drain. The CLI command ab
 worker execute in a different process and do NOT set that flag, so only run them when no runs or approvals are in
 flight.
 
+**When Claude refuses the key, the credit is used up or the model is gone:** the app writes a `HOMELAB_ALERT {...}` line to its log
+(`backend/app/service_status.py`). On the home server, homelab reads it and posts to Slack. The line never holds keys or visitor text.
+
 **When the cap trips:** `/api/status` returns `"status":"demo_paused"`, the UI shows the paused banner, and new runs get
 HTTP 503 until the next UTC midnight (`resets_at`). Nothing needs doing. To resume sooner, raise `DAILY_SPEND_CAP_USD`
 in `.env` (or `deploy.env`, which wins) and run `./deploy.sh` (recreates the app container; the KB and spend history stay).
