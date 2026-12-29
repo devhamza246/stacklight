@@ -157,35 +157,20 @@ until it is ready). Later starts are immediate.
 
 ## Deploy on a new server
 
-This is for the home server. For a try-out on your own computer, [Run it](#run-it) is enough.
+This is for the home server. To try the app on your own computer, use [Run it](#run-it).
 
-| Mark | Meaning |
-|---|---|
-| ✅ | Run on an empty Docker machine on 2026-12-25: made-up password, no model key, a test certificate for nginx, and the two search models downloaded beforehand |
-| ⚠️ | Not tested on a clean machine |
+### Quick steps
 
-### 1. Before you start ⚠️
+✅ = tested on an empty Docker machine on 2026-12-29. ⚠️ = not tested there. [What the test covered](#what-was-tested).
 
-- Do steps 0 to 8 of [Set up a new server](https://github.com/devhamza246/homelab#set-up-a-new-server) in the homelab repository. They
-  give you Docker, the `docker login ghcr.io`, the `ingress_default` network, nginx and the Cloudflare tunnel. This app is part of step 9.
-- Stacklight needs no other app.
-- Free memory: about 800 MB (limits: 1 GB for the app, 768 MB for Postgres). Free disk: about 3 GB for the image, more if the server builds it itself.
-- The server needs internet at the first start, to download two small models from Hugging Face. No account is needed.
-- One key, an Anthropic API key from [platform.claude.com](https://platform.claude.com/), Settings, API keys. Create one for this app only and set a
-  spend limit there too.
-
-### 2. Get the code ✅
-
-```bash
-cd /mnt/Data/Github
-git clone https://github.com/devhamza246/stacklight.git && cd stacklight
-```
-
-### 3. Settings ✅
-
-Two files, both ignored by git. Never commit them.
-
-1. `.env`. This creates it with a random database password and the values for a public site:
+1. Do steps 0 to 8 of the [homelab server guide](https://github.com/devhamza246/homelab#set-up-a-new-server). They set up Docker, nginx and the tunnel. ⚠️
+2. Get an API key: open [platform.claude.com](https://platform.claude.com/), then Settings, then API keys. Make a new key for this app and set a spend limit. ⚠️
+3. Download the code. ✅
+   ```bash
+   cd /mnt/Data/Github
+   git clone https://github.com/devhamza246/stacklight.git && cd stacklight
+   ```
+4. Create the settings file. This also makes a random database password. ✅
    ```bash
    cp .env.example .env && chmod 600 .env
    sed -i -e "s/^POSTGRES_PASSWORD=.*/POSTGRES_PASSWORD=$(openssl rand -hex 24)/" \
@@ -193,8 +178,8 @@ Two files, both ignored by git. Never commit them.
      -e 's/^RATE_LIMIT_PER_MIN=.*/RATE_LIMIT_PER_MIN=20/' \
      -e 's/^# TRUST_PROXY_HEADERS=.*/TRUST_PROXY_HEADERS=true/' .env
    ```
-   Then open `.env` in an editor and paste the key after `ANTHROPIC_API_KEY=`. ⚠️
-2. `docker-compose.override.yml`. It connects the app to nginx. Without it the public address answers 502:
+5. Run `nano .env` and paste your key after `ANTHROPIC_API_KEY=`. This is the only setting you fill in by hand. ⚠️
+6. Connect the app to nginx. ✅
    ```bash
    cat > docker-compose.override.yml <<'Y'
    services:
@@ -208,16 +193,45 @@ Two files, both ignored by git. Never commit them.
        external: true
    Y
    ```
+7. Start the app. ✅
+   ```bash
+   ./deploy.sh
+   ```
+8. Check the app. The answer must contain `"documents":81` and `"kb_ready":true`. The first start takes a few minutes, so repeat the command until it does. ✅
+   ```bash
+   curl -s http://127.0.0.1:8780/api/status
+   ```
+9. Check the website. Open <https://stacklight.hamzacodes.dev> on a phone with mobile data and ask the example question. An answer with sources means that everything works. ⚠️
 
-Every setting. "Default" is what you get when the line is missing.
+Something wrong? See [If a check fails](#if-a-check-fails). To update the app later, see [Later deploys](#later-deploys).
+
+### Details: what the server needs
+
+- About 800 MB of free memory (limits: 1 GB for the app, 768 MB for Postgres).
+- About 3 GB of free disk for the image, more if the server builds it itself.
+- Internet at the first start, to download two small models from Hugging Face. No account is needed.
+- No other app.
+
+### Details: settings
+
+Both files from the quick steps, `.env` and `docker-compose.override.yml`, are ignored by git. Never commit them. "Default" is what you get when the line is missing.
+
+**Required on a public server**
 
 | Setting | Default | What it is |
 |---|---|---|
 | `ANTHROPIC_API_KEY` | empty | **Needed for answers.** Without it the site loads, but every question fails with "answer service isn't responding" |
-| `OPENAI_API_KEY` | empty | Only if `LLM_MODEL` is an OpenAI model. From platform.openai.com, API keys |
-| `LLM_MODEL` | `claude-haiku-5-5` | The model that writes and checks answers |
 | `POSTGRES_PASSWORD` | `stacklight` | **Change it before the first start.** Letters and digits only (`openssl rand -hex 24`). Postgres reads it only once, when the database is created. If you change it later, the app cannot log in |
 | `TRUST_PROXY_HEADERS` | `false` | **`true` behind nginx and Cloudflare**, or all visitors share one rate limit. Keep `false` when there is no proxy in front |
+
+Quick step 4 sets the last two. You fill in the first one.
+
+**Optional.** Quick step 4 also sets `DAILY_SPEND_CAP_USD` to 2 and `RATE_LIMIT_PER_MIN` to 20. Leave the rest as it is.
+
+| Setting | Default | What it is |
+|---|---|---|
+| `OPENAI_API_KEY` | empty | Only if `LLM_MODEL` is an OpenAI model. From platform.openai.com, API keys |
+| `LLM_MODEL` | `claude-haiku-5-5` | The model that writes and checks answers |
 | `STACKLIGHT_PORT` | `8780` | Port on the server itself |
 | `STACKLIGHT_BIND` | `127.0.0.1` | Address for that port. Leave it: the app has no login |
 | `DAILY_SPEND_CAP_USD` | `5` | The site pauses at this daily cost until midnight UTC |
@@ -236,11 +250,14 @@ Every setting. "Default" is what you get when the line is missing.
 | `EMBEDDING_MODEL`, `EMBEDDING_DIM` | `BAAI/bge-small-en-v1.5`, `384` | Search model and its vector size. They must match. The size is fixed when the database is created |
 | `RERANKER_MODEL` | `cross-encoder/ms-marco-MiniLM-L-6-v2` | Model that sorts the search results |
 
-`backend/app/config.py` has a few more settings, but the compose file does not pass them on, so they have no effect in `.env`.
-`deploy.sh` also reads an optional `deploy.env`, whose values win over `.env`. A new server does not need it. If the old server has one, copy it together with
-`.env`. `STACKLIGHT_IMAGE_MODE=build` is not for `.env`: write it in front of `./deploy.sh` to build the image on the server instead of downloading it. `STACKLIGHT_IMAGE_TAG` is set by `deploy.sh`; leave it out too.
+**Not in `.env`**
 
-### 4. Database and data ✅
+- `backend/app/config.py` has a few more settings. The compose file does not pass them on, so they have no effect in `.env`.
+- `deploy.env` is an optional second file. Its values win over `.env`. A new server does not need it. If the old server has one, copy it together with `.env`.
+- `STACKLIGHT_IMAGE_MODE=build` goes in front of `./deploy.sh`. It builds the image on the server instead of downloading it. ⚠️
+- `STACKLIGHT_IMAGE_TAG` is set by `deploy.sh`. Leave it out.
+
+### Details: database and data
 
 There is nothing to prepare and nothing to copy from the old server. At every start the app creates or updates its own tables
 (`backend/app/migrations/`), and it loads the 81 sample documents when they are missing.
@@ -253,52 +270,61 @@ There is nothing to prepare and nothing to copy from the old server. At every st
 Only if you loaded your own documents: copy `pgdata` as described in
 [Bring data from the old server](https://github.com/devhamza246/homelab#bring-data-from-the-old-server), and use the old `POSTGRES_PASSWORD`. ⚠️
 
-### 5. First deploy ✅
+### Details: what `deploy.sh` does
+
+It downloads the image that GitHub built and tested for this exact commit. Then it starts Postgres and the app, and waits until both are healthy.
+If there is no such image, it builds one on the server, which is much slower ⚠️.
+
+Do not use homelab's `scripts/deploy.sh` for this app. It ignores `.env` and `docker-compose.override.yml`.
+
+### If a check fails
+
+| You see | Do this |
+|---|---|
+| `deploy.sh` stops, or a container is not healthy | `docker compose -p stacklight-demo ps`, then read `docker compose -p stacklight-demo logs app` |
+| `kb_error` is not `null` | Read the same log, then `docker compose -p stacklight-demo restart app` |
+| "password authentication failed" in the log | `POSTGRES_PASSWORD` was changed after the first start. Put the old one back and run `./deploy.sh` |
+| The website answers 502 | `docker-compose.override.yml` is missing. Do quick step 6, then `./deploy.sh` |
+| "The answer service isn't responding" | The key in `.env` is missing or wrong. Fix it, then `./deploy.sh` |
+
+To test nginx without the internet, run this on the server. `{"status":"ok"}` is good. ✅
 
 ```bash
-./deploy.sh
+curl -s --resolve stacklight.hamzacodes.dev:443:<LAN_IP> https://stacklight.hamzacodes.dev/health
 ```
-
-It downloads the image that GitHub built and tested for this exact commit, starts Postgres and the app, and waits until both are healthy. If there is no
-such image, it builds one on the server, which is much slower ⚠️. Do not use homelab's `scripts/deploy.sh` for this app: it ignores the two files from step 3.
-
-### 6. Check
-
-1. Containers: `docker compose -p stacklight-demo ps` shows `app` and `postgres` as healthy. ✅
-2. App: `curl -s http://127.0.0.1:8780/health` answers `{"status":"ok"}`. ✅
-3. Documents: `curl -s http://127.0.0.1:8780/api/status` shows `"documents":81` and `"kb_ready":true` after one or two minutes. ✅
-   If `kb_error` is not `null`, read `docker compose -p stacklight-demo logs app`, then restart with
-   `docker compose -p stacklight-demo restart app`.
-4. nginx, from the server: ✅
-   ```bash
-   curl -s --resolve stacklight.hamzacodes.dev:443:<LAN_IP> https://stacklight.hamzacodes.dev/health
-   ```
-   `{"status":"ok"}` is good. `502` means that the override file from step 3 is missing.
-5. Public: open <https://stacklight.hamzacodes.dev> on a phone with mobile data, ask the prefilled question and open a citation. This also
-   proves that the key works. ⚠️
 
 nginx already knows this site: the file is `services/ingress/nginx/conf.d/stacklight.conf` in homelab. The tunnel route is homelab step 8.
 
-### 7. Later deploys ✅
+### Later deploys
 
-Nothing deploys by itself. Merge, wait until CI on `main` is green, then:
+✅ Nothing deploys by itself. Merge, wait until CI on `main` is green, then:
 
 ```bash
 cd /mnt/Data/Github/stacklight && git pull --ff-only && ./deploy.sh
 ```
 
-Before CI is done there is no image yet, and the script starts a slow build on the server. After a change in `.env`, run `./deploy.sh` again.
-Questions that are running during a deploy are lost.
+- Before CI is done there is no image yet, and the script starts a slow build on the server.
+- After a change in `.env`, run `./deploy.sh` again.
+- Questions that are running during a deploy are lost.
 
-### 8. Rollback ✅
+### Rollback
+
+✅ Go back to an older version:
 
 ```bash
 git log --oneline -10 main        # find the last good commit
 git checkout <commit> && ./deploy.sh
 ```
 
-Go back to the newest version with `git checkout main && ./deploy.sh`. Images exist for commits on `main` since 2026-12-20; for older ones the script
-builds. A rollback does **not** undo database changes or approved edits. The database changes so far only add tables and columns, so older versions keep working.
+Return to the newest version with `git checkout main && ./deploy.sh`.
+
+- Images exist for commits on `main` since 2026-12-20. For older ones the script builds.
+- A rollback does **not** undo database changes or approved edits. The database changes so far only add tables and columns, so older versions keep working.
+
+### What was tested
+
+On 2026-12-29 the quick steps marked ✅, a later deploy, a rollback and the nginx check ran on an empty Docker machine. The test used a random
+password, no model key and a test certificate for nginx. The two search models were downloaded beforehand.
 
 ## Safety for a public demo
 
