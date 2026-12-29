@@ -249,6 +249,7 @@ Quick step 4 sets the last two. You fill in the first one.
 | `DEMO_RESET_RETRY_S` | `60` | Seconds to wait when a reset finds questions still running |
 | `EMBEDDING_MODEL`, `EMBEDDING_DIM` | `BAAI/bge-small-en-v1.5`, `384` | Search model and its vector size. They must match. The size is fixed when the database is created |
 | `RERANKER_MODEL` | `cross-encoder/ms-marco-MiniLM-L-6-v2` | Model that sorts the search results |
+| `POSTGRES_DATA_DIR` (in `deploy.env`) | Docker volume | Full path of the folder for the database files, for a faster disk. Stop the app and copy the files there first, otherwise it starts with an empty database |
 
 **Not in `.env`**
 

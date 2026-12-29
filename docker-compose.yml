@@ -94,7 +94,8 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-stacklight}
       POSTGRES_DB: stacklight
     volumes:
-      - pgdata:/var/lib/postgresql/data
+      # A folder on a fast disk, or the named volume. Copy the files before changing it (README, settings).
+      - ${POSTGRES_DATA_DIR:-pgdata}:/var/lib/postgresql/data
     mem_limit: 768m
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U stacklight -d stacklight"]
